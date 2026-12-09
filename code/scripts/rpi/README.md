@@ -1,49 +1,135 @@
-# MOTUS_KIOSK Raspberry Pi 5 — v015 installation bundle — pre-release
+# MOTUS_KIOSK Raspberry Pi 5 — v016 installer — pre-release
 
-December 8, 2026. **Pre-release for fresh-card qualification.** Based on development checkpoint 2; no deployed Pi or Git repository modified. See the accompanying v029 installation guide in `docs/`.
+December 9, 2026. **Pre-release for fresh-card qualification.** GitHub is the installation source; the archive is for release tracking. See Installation Guide v030 for the complete procedure. Do not install from an extracted ZIP or overwrite a working repository. The v016 changes must first be committed to GitHub.
 
 ## Repository layout
 
-The contents of this folder belong in `MOTUS_KIOSK/code/scripts/rpi/`, including the `soaktest/` subfolder. Windows scripts are managed separately by the repository maintainer. The BuildCache wrapper is now `Rpi5-BuildCache.sh` (header v1.3), and resolves the project root three levels above its script directory. Existing cron entries referencing the old wrapper path must be updated explicitly; this bundle does not install cron entries.
+All `Rpi5-` installation and maintenance files are tracked in `code/scripts/rpi/`, including `soaktest/`. Windows scripts are managed separately. `Rpi5-BuildCache.sh` (v1.3) resolves the project root three levels above its script directory. Update old scheduled paths explicitly; no cron entry is installed automatically.
 
-## Fresh installation sequence (draft)
+## Fresh installation sequence
 
-Extract the archive in an admin-owned directory, not over an existing checkout. Review the files. From the extracted `MOTUS_KIOSK/code/scripts/rpi/` directory, as admin without sudo, execute `bash Rpi5-SetupKioskAccount.sh` before Git bootstrap. Press Enter for MOTUS_USER, or choose a distinct kiosk username. The root-owned `/etc/motus-kiosk/install.conf` and installed common helper record and resolve the identity. Do not rename an existing kiosk through this procedure.
+Boot Raspberry Pi OS 64-bit Trixie as `admin`. Confirm SSH and network access, and install the bootstrap dependencies:
+
+```bash
+sudo apt update
+sudo apt install -y git curl acl avahi-daemon
+sudo systemctl enable --now avahi-daemon
+```
+
+### 1. Obtain the trusted installer from GitHub as admin
+
+GitHub is the source of the installer and application. The repository is public, and the default branch is `main`. No ZIP extraction, SCP transfer or manual staging of scripts is required. Use the revised v016 files after they have been committed to GitHub. A ZIP is retained only as a versioned archive and for transferring source updates to the repository maintainer.
+
+Create a separate admin-owned sparse checkout (the RPi installer tree and Git’s cone-mode ancestor files are checked out; the full application is not duplicated). Run as `admin`, not root. This is a fresh-install procedure; if the destination already exists, stop and review it rather than overwriting it.
+
+```bash
+cd "$HOME"
+mkdir -p "$HOME/Projects"
+(umask 077; git clone --branch main --filter=blob:none --sparse \
+    https://github.com/rschramm9/MOTUS_KIOSK.git \
+    "$HOME/Projects/MOTUS_KIOSK") && \
+chmod 700 "$HOME/Projects/MOTUS_KIOSK" && \
+git -C "$HOME/Projects/MOTUS_KIOSK" sparse-checkout set code/scripts/rpi && \
+cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && \
+git log -1 --oneline
+```
+
+If any command fails, stop before continuing. Confirm the current directory is the admin checkout's `code/scripts/rpi/`, inspect the installer files and record the full commit ID for qualification. The directory must not be writable by the kiosk account. Do not use a kiosk-owned script for a privileged installation operation.
+
+```bash
+pwd
+ls -l Rpi5-*.sh Rpi5-OpenKiosk.cfg
+git status --short
+git rev-parse HEAD
+```
+
+Expected: a clean Git status. Review the commit and scripts before granting sudo access. Invoke shell scripts with `bash`; this works whether or not the executable bit was set when the file was committed.
+
+### 2. Select and create the kiosk account
+
+In the same admin checkout directory, run:
+
+```bash
+bash Rpi5-SetupKioskAccount.sh
+```
+
+Press Enter for `MOTUS_USER`, or choose a distinct kiosk username (e.g. `FIELD_KIOSK` for qualification). The script creates the account if necessary, saves the root-owned `/etc/motus-kiosk/install.conf`, and installs the shared helper at `/usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh`. It does not rename an existing account. The password is set during `prepare`, not here.
 
 Load account variables with:
 
 ```bash
 source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
-motus_load_config && printf 'User=%s\nHome=%s\nProject=%s\n' "$KIOSK_USER" "$KIOSK_HOME" "$APP_DIR"
+motus_load_config && printf 'User=%s\nHome=%s\nProject=%s\n' \
+    "$KIOSK_USER" "$KIOSK_HOME" "$APP_DIR"
 ```
 
-Only if that succeeds, install Git and ACL utilities and clone the repository as the configured account:
+### 3. Clone the complete application as the configured kiosk account
+
+Only if the preceding commands succeeded, create a separate full checkout from GitHub under the kiosk account. Do not clone over an existing repository or run Git as root. Both accounts use the same repository and branch; neither copies installer files from the other.
 
 ```bash
-sudo apt install -y git acl
-sudo -H -u "$KIOSK_USER" mkdir -p "$KIOSK_HOME/Projects"
-# Only on a fresh checkout, when APP_DIR does not yet exist:
-sudo -H -u "$KIOSK_USER" git clone https://github.com/rschramm9/MOTUS_KIOSK.git "$APP_DIR"
-sudo setfacl -m u:admin:--x "$KIOSK_HOME" "$KIOSK_HOME/Projects"
+sudo -H -u "$KIOSK_USER" mkdir -p "$KIOSK_HOME/Projects" && \
+sudo -H -u "$KIOSK_USER" git -C "$KIOSK_HOME/Projects" \
+    clone --branch main https://github.com/rschramm9/MOTUS_KIOSK.git \
+    "$APP_DIR" && \
+sudo setfacl -m u:admin:--x "$KIOSK_HOME" "$KIOSK_HOME/Projects" && \
 sudo setfacl -R -m u:admin:rX "$APP_DIR"
 ```
 
-Until the new repository layout is committed, stage the reviewed installer files in the checkout using the kiosk account; keep the trusted admin-owned extraction for executing installer phases. From the extracted rpi directory:
+Stop if the clone or ACL commands fail. Compare the two committed revisions and verify that the installer subdirectory is clean in both checkouts:
 
 ```bash
-sudo -H -u "$KIOSK_USER" mkdir -p "$APP_DIR/code/scripts/rpi/soaktest"
-# The archive should remain readable to admin; stream files without requiring
-# kiosk access to admin's parent directories.
-for f in Rpi5-*.sh Rpi5-OpenKiosk.cfg Rpi5-ValidateDevelopment.py README.md; do
-    sudo -H -u "$KIOSK_USER" tee "$APP_DIR/code/scripts/rpi/$f" < "$f" >/dev/null || break
-done
-for f in soaktest/*; do
-    sudo -H -u "$KIOSK_USER" tee "$APP_DIR/code/scripts/rpi/$f" < "$f" >/dev/null || break
-done
-sudo -H -u "$KIOSK_USER" chmod +x "$APP_DIR"/code/scripts/rpi/*.sh "$APP_DIR"/code/scripts/rpi/soaktest/Rpi5-InstallSoakTest.sh "$APP_DIR"/code/scripts/rpi/soaktest/Rpi5-SoakTest.sh "$APP_DIR"/code/scripts/rpi/soaktest/Rpi5-SoakDiagnostics
+motus_check_install_revision "$PWD"
 ```
 
-Review staging results before continuing. This is a fresh-install-only procedure: do not overwrite a newer checkout's files. If the exact v015 files are already committed, staging is unnecessary; verify the checkout matches this bundle. Continue the existing update/reboot, prepare/manual Shiny checkpoint, activate and desktop/reboot sequence, running the trusted extracted admin-owned copies of the installers. The desktop installer invokes v003 as root before deliberate reboot. After first OpenKiosk launch, use authenticated exit and run `bash code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh` from the project root as the configured kiosk user (not root). Restart OpenKiosk. Do not patch a live profile.
+Expected: `Installer and application Git revision:` followed by one matching commit ID. The installer phases repeat this check. Local application data (including the subsequently generated `startup.cfg`) need not be clean; the check is scoped to the installation script directory. If `main` moved between clones, review the new revision, bring the two clean checkouts to the same approved revision using Git (fast-forward only), and repeat the check. Do not pull changes during an installation or overwrite uncommitted work. Record the approved full commit ID in the qualification log.
+
+**Directory convention for every remaining admin installation command:** use the trusted admin checkout, not the kiosk-owned application checkout. After a reboot, a new SSH login or the manual Shiny test, restore the account variables and return to this directory:
+
+```bash
+source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
+motus_load_config && cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi"
+```
+
+The kiosk checkout already contains the RPi scripts at `$APP_DIR/code/scripts/rpi/`. Use that copy only for non-privileged kiosk-account tasks such as BuildCache and the OpenKiosk profile patch. No script staging or copying is needed. Keep the two checkouts separate.
+
+## System and desktop phases
+
+From the admin-owned Git installer directory:
+
+```bash
+bash Rpi5-InstallSystem.sh update
+```
+
+On successful completion, reboot manually. Reconnect as `admin`, restore account variables and check the system update results as described in the guide. Return to the admin installer directory:
+
+```bash
+source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
+motus_load_config && cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && \
+bash Rpi5-InstallSystem.sh prepare
+```
+
+Complete the guide's mandatory manual Shiny test as the kiosk account and stop the manual process. Return to the trusted admin checkout:
+
+```bash
+cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && \
+bash Rpi5-InstallSystem.sh activate
+```
+
+Verify Shiny and LightDM. Do not reboot between activation and desktop configuration.
+
+```bash
+bash Rpi5-InstallDesktop.sh
+```
+
+The desktop installer invokes v003 before deliberate reboot. After first successful OpenKiosk launch, use authenticated exit and run the following as the configured kiosk account (not root), after OpenKiosk has closed:
+
+```bash
+cd "$HOME/Projects/MOTUS_KIOSK" && \
+bash code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh
+```
+
+Restart OpenKiosk and verify status panel suppression. For BuildCache, use `bash code/scripts/rpi/Rpi5-BuildCache.sh` from the kiosk checkout. For optional soak setup and privileged security maintenance, use the trusted admin-owned checkout. See v030 for details.
 
 ## Security v003
 
@@ -51,4 +137,4 @@ Preserves the v002 keyboard code and baseline directory. Adds kiosk-account-spec
 
 ## Validation and limitations
 
-See VALIDATION_RESULTS.txt. Local syntax and mocked/fixture tests only; no actual system configuration was changed by the validation utility. The earlier manual Wi-Fi security tests on motus passed: netman absent, radio recovery in six seconds, invalid temporary profile failed without visual dialog or credential exposure, valid profile restored in five seconds, and reboot persistence. Those tests do not qualify the new v003 implementation. External access-point interruption, Wi-Fi-only offline banner recovery, fresh SD card alternate account installation, and extended soak remain open. Retry count zero removes the normal finite retry limit but is not a guarantee against all failure modes. See the v029 guide and changelog for outstanding qualification requirements.
+See VALIDATION_RESULTS.txt (included in the versioned archive). Local syntax and mocked/fixture tests only; no actual system configuration was changed by the validation utility. The earlier manual Wi-Fi security tests on motus passed: netman absent, radio recovery in six seconds, invalid temporary profile failed without visual dialog or credential exposure, valid profile restored in five seconds, and reboot persistence. Those tests do not qualify the new v003 implementation. External access-point interruption, Wi-Fi-only offline banner recovery, fresh SD card alternate account installation, and extended soak remain open. Retry count zero removes the normal finite retry limit but is not a guarantee against all failure modes. See the v030 guide and changelog for outstanding qualification requirements.

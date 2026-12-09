@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MOTUS_KIOSK desktop configuration — Raspberry Pi 5 / Debian 13
-# Run as admin, not as kiosk account. Keep Rpi5-OpenKiosk.cfg beside this file.
+# v016: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
 set -Eeuo pipefail
 trap 'echo "ERROR: Desktop configuration did not complete. No reboot has been initiated. Correct the error and rerun: bash Rpi5-InstallDesktop.sh" >&2' ERR
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -20,12 +20,13 @@ id "$KIOSK_USER" >/dev/null || fail 'Create kiosk account first.'
 [[ $(getent passwd "$KIOSK_USER" | cut -d: -f6) == "$KIOSK_HOME" ]] || fail 'Unexpected kiosk account home directory.'
 sudo -H -u "$KIOSK_USER" test -d "$KIOSK_HOME" || fail 'kiosk account home directory not found.'
 [[ -x /bin/OpenKiosk && -f "$DEST" ]] || fail 'Install OpenKiosk 115 first.'
-[[ -f "$CFG" ]] || fail 'Place Rpi5-OpenKiosk.cfg beside this script.'
+[[ -f "$CFG" ]] || fail 'Rpi5-OpenKiosk.cfg missing from the Git installer directory.'
 [[ -f "$LIGHTDM" ]] || fail 'LightDM configuration not found.'
 [[ -f /usr/share/wayland-sessions/rpd-labwc.desktop ]] || fail 'rpd-labwc session not found.'
 command -v python3 >/dev/null || fail 'Python 3 is required.'
 [[ $(head -n 1 "$CFG") == '// *IMPORTANT* DO NOT REMOVE THIS LINE' ]] || fail 'Invalid OpenKiosk configuration header.'
 sudo -v
+motus_check_install_revision "$SCRIPT_DIR" || exit 1
 systemctl is-active --quiet motus-shiny.service || fail 'Start motus-shiny.service first.'
 curl -fsS --max-time 15 http://127.0.0.1:8081/ -o /dev/null || fail 'Shiny is not responding on port 8081.'
 
@@ -297,4 +298,4 @@ printf 'Reboot the Raspberry Pi and test that MOTUS_KIOSK automatically starts.\
 printf 'Verify that OpenKiosk displays the NEW_KIOSK application on port 8081.\n'
 printf 'If you cannot reboot locally, use an admin SSH session.\n'
 printf '  sudo reboot\n'
-printf 'After the first successful OpenKiosk startup, use its authenticated exit and run code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh from the project root as %s (not root).\n' "$KIOSK_USER"
+printf 'After the first successful OpenKiosk startup, use its authenticated exit and run bash code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh from the project root as %s (not root).\n' "$KIOSK_USER"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v015 development
-# Run from an admin terminal: bash Rpi5-InstallSystem.sh update|prepare|activate
+# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v016 pre-release
+# Run from the admin-owned Git checkout, code/scripts/rpi: bash Rpi5-InstallSystem.sh update|prepare|activate
 set -Eeuo pipefail
 
 MODE=${1:-}
@@ -51,6 +51,7 @@ trap 'finish_report "$?"' EXIT
 [[ $MODE == update || $MODE == prepare || $MODE == activate ]] || die "Usage: bash $0 update|prepare|activate"
 [[ $(id -un) == "$ADMIN_NAME" ]] || die "Run as $ADMIN_NAME (not root, not $USER_NAME)."
 sudo -v
+motus_check_install_revision "$SCRIPT_DIR" || exit 1
 [[ $(uname -m) == aarch64 ]] || die 'This experiment targets aarch64 Raspberry Pi OS.'
 [[ $(tr -d '\0' </proc/device-tree/model) == Raspberry\ Pi\ 5* ]] || die 'Expected Raspberry Pi 5.'
 [[ $(. /etc/os-release; echo "$VERSION_CODENAME") == trixie ]] || die 'Expected Trixie.'
@@ -64,7 +65,7 @@ if [[ $MODE != update ]]; then
 id "$USER_NAME" >/dev/null 2>&1 || die "Missing $USER_NAME account."
 # Test as the owner first: an admin directory-traversal failure is NOT a missing repo.
 if ! sudo -H -u "$USER_NAME" test -e "$APP_DIR/.git"; then
-  die "Repository not found for $USER_NAME: $APP_DIR. Complete the manual Git bootstrap first."
+  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v030 first."
 fi
 [[ -d /usr/share/wayland-sessions ]] || die 'Expected graphical Raspberry Pi OS installation.'
 need curl
@@ -172,7 +173,8 @@ update(){
   sudo install -d -o root -g root -m 0755 /var/lib/motus-install
   printf '%s\n' "$BOOT_ID" | sudo tee "$STATE" >/dev/null
   log 'Update phase complete. Reboot manually; then verify uname -a and sudo rpi-eeprom-update.'
-  echo 'NEXT: sudo reboot; reconnect, then bash Rpi5-InstallSystem.sh prepare'
+  echo 'NEXT: sudo reboot; reconnect as admin; then:'
+  echo 'cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && bash Rpi5-InstallSystem.sh prepare' 
 }
 
 prepare(){
@@ -306,7 +308,9 @@ PREPARE COMPLETED. MANUAL CHECKPOINT BEFORE ACTIVATE:
   4. On the Pi, open the already installed browser to http://localhost:8081 (if available).
   5. IMPORTANT: Ctrl+C in terminal 1 to stop manual Shiny.
   6. Check: sudo ss -ltnp '( sport = :8081 )'  # no LISTEN rows
-  7. Only then: bash Rpi5-InstallSystem.sh activate
+  7. Only then, return to the admin-owned Git installer directory:
+     cd "${SCRIPT_DIR}"
+     bash Rpi5-InstallSystem.sh activate
 
 EOF
 }
@@ -423,7 +427,7 @@ PY
     || die "LightDM autologin session is '$session_effective' (expected rpd-labwc)."
   log 'LightDM effective autologin verified'
   log 'Activation complete. Reboot MANUALLY once verified.'
-  echo 'NEXT: Without rebooting, run bash Rpi5-InstallDesktop.sh as admin from the installer directory.'
+  echo 'NEXT: Without rebooting, run bash Rpi5-InstallDesktop.sh as admin from the trusted Git installer directory (code/scripts/rpi).'
   echo 'This programs OpenKiosk and Labwc autostart; reboot only after it completes.'
 }
 

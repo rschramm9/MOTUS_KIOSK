@@ -52,3 +52,35 @@ wrapper=(root/'Rpi5-BuildCache.sh').read_text()
 assert '"$SCRIPT_DIR/../../.."' in wrapper and '*/code/scripts/rpi' in wrapper
 assert (root/'../../..').resolve().name=='MOTUS_KIOSK'
 print('PASS: new BuildCache relative project path')
+
+# Exercise Git-only bootstrap guards with real commits; no real account or sudo changes.
+with tempfile.TemporaryDirectory() as t:
+ t=pathlib.Path(t); admin=t/'admin'; kiosk=t/'kiosk'; seed=t/'seed'; remote=t/'remote.git'; seed.mkdir()
+ def git(path,*args):
+  return subprocess.run(['git','-C',str(path),*args],check=True,capture_output=True,text=True).stdout.strip()
+ git(seed,'init','-q','-b','main'); git(seed,'config','user.name','MOTUS validation'); git(seed,'config','user.email','validation@example.invalid')
+ scripts=seed/'code/scripts/rpi'; scripts.mkdir(parents=True)
+ (scripts/'Rpi5-Test.sh').write_text('#!/bin/bash\ntrue\n')
+ app=seed/'kiosks/DEFAULT'; app.mkdir(parents=True); (app/'kiosk.cfg').write_text('example\n')
+ git(seed,'add','.'); git(seed,'commit','-qm','baseline')
+ subprocess.run(['git','clone','-q','--bare',str(seed),str(remote)],check=True)
+ git(remote,'config','uploadpack.allowFilter','true')
+ subprocess.run(['git','clone','-q','--branch','main','--filter=blob:none','--sparse',remote.as_uri(),str(admin)],check=True)
+ admin.chmod(0o700); git(admin,'sparse-checkout','set','code/scripts/rpi'); scripts=admin/'code/scripts/rpi'
+ git(admin,'config','user.name','MOTUS validation'); git(admin,'config','user.email','validation@example.invalid')
+ subprocess.run(['git','clone','-q','--branch','main',remote.as_uri(),str(kiosk)],check=True)
+ assert (scripts/'Rpi5-Test.sh').is_file() and not (admin/'kiosks').exists() and (kiosk/'kiosks/DEFAULT/kiosk.cfg').is_file()
+ print('PASS: actual sparse admin and full kiosk Git clones from a local bare remote')
+ def check_git(expected=True,revision_only=False):
+  function='motus_admin_checkout_revision' if revision_only else 'motus_check_install_revision'
+  command=f'''source "$1"; KIOSK_USER=FIELD_KIOSK; APP_DIR="$2"; sudo() {{ shift 3; "$@"; }}; {function} "$3"'''
+  result=subprocess.run(['bash','-c',command,'_',str(root/'Rpi5-InstallCommon.sh'),str(kiosk),str(scripts)],capture_output=True,text=True)
+  assert (result.returncode==0)==expected,(result.stdout,result.stderr)
+ check_git(); check_git(revision_only=True)
+ admin.chmod(0o755); check_git(False,True); admin.chmod(0o700)
+ (scripts/'Rpi5-Test.sh').write_text('modified\n'); check_git(False); git(admin,'restore','code/scripts/rpi/Rpi5-Test.sh')
+ (kiosk/'code/scripts/rpi/Rpi5-Test.sh').write_text('modified\n'); check_git(False); git(kiosk,'restore','code/scripts/rpi/Rpi5-Test.sh')
+ (kiosk/'startup.cfg').write_text('local data\n'); check_git()
+ (admin/'revision.txt').write_text('new revision\n'); git(admin,'add','revision.txt'); git(admin,'commit','-qm','advance')
+ check_git(False)
+ print('PASS: real Git commits; protected admin checkout; clean installer paths; matching revision; mismatch and dirty-tree rejection; unrelated local data allowed')

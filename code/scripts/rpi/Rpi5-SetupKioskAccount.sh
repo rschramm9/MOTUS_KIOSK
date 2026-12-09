@@ -1,10 +1,12 @@
 #!/bin/bash
-# Run as admin from the extracted trusted installer, before cloning the repo.
+# v016: run as admin from the trusted Git checkout before cloning the kiosk application.
 set -Eeuo pipefail
 [[ $(id -un) == admin ]] || { echo 'Run as admin, without sudo.' >&2; exit 1; }
 (( $# <= 1 )) || { echo "Usage: bash $0 [kiosk-username]" >&2; exit 2; }
 DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$DIR/Rpi5-InstallCommon.sh"
+revision=$(motus_admin_checkout_revision "$DIR") || exit 1
+printf 'Installer Git revision: %s\n' "$revision"
 requested=${1:-}
 if [[ -e /etc/motus-kiosk/install.conf || -L /etc/motus-kiosk/install.conf ]]; then
     motus_load_config

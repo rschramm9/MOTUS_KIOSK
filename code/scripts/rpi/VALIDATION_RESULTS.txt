@@ -5,4 +5,6 @@ PASS: both LightDM transformations with alternate account and repeated applicati
 PASS: panel transformation, empty/partial/custom configuration and idempotence
 PASS: mocked Wi-Fi profile enumeration excludes Ethernet
 PASS: new BuildCache relative project path
+PASS: actual sparse admin and full kiosk Git clones from a local bare remote
+PASS: real Git commits; protected admin checkout; clean installer paths; matching revision; mismatch and dirty-tree rejection; unrelated local data allowed
 Exit status: 0
