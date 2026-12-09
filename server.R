@@ -53,8 +53,7 @@ server <- function(input, output, session) {
                        separator_csv="|")
   options(warn=warn)
   
-  i18n$set_translation_language(default_UI_lang)
-  
+  i18n$set_translation_language(config.DefaultLanguage)
 
   ##############################################################
   #reactive variable for displaying motus on/off status at bottom of GUI

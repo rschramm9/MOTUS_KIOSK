@@ -57,7 +57,7 @@ options(warn=warn)
 active_ui_lang <- grep("ui",i18n$get_languages(), invert = TRUE, value = TRUE)
 
 # then set the default
-i18n$set_translation_language(default_UI_lang)  #set in global.R
+i18n$set_translation_language(config.DefaultLanguage)  #set in global.R
 
 
 # this language data frame  gets used in the language selector defined below in
@@ -95,11 +95,12 @@ ui_headerbar <- fluidRow(
          vertical-align: middle;
          padding-left: 10px;
       }")),
-      
+#######. NEW NOV2026      
       pickerInput(
         inputId = "lang_pick",
         label = NULL,
         choices = df$val,
+        selected = config.DefaultLanguage,
         choicesOpt = list(content = df$img),
         options = pickerOptions(container = "body"),
         width = "170px"

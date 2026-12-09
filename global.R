@@ -1,6 +1,6 @@
 ######## I put github release version and other data here ############
 ######## so it can be displayed on the footer of the kiosk window ####
-gblFooterText <- "MOTUS_KIOSK vsn 6.3.9 11-Nov-2026"
+gblFooterText <- "MOTUS_KIOSK vsn 6.3.10d 07-Dec-2026"
 gblUserAgentText <- "MOTUS_KIOSK vsn 6.3.9"
 mytoggle<<-FALSE #useful global variable for debugging
 
@@ -87,8 +87,6 @@ library(fs) #for path_home()
 library(shinybusy) #for modal spinner displayed when busy
 
 options(stringsAsFactors = FALSE)
-
-default_UI_lang <- "en"
 
 LOG_LEVEL_DEBUG=5  #print debug messages
 LOG_LEVEL_INFO=4 #print info messages

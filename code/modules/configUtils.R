@@ -449,6 +449,37 @@ getKioskConfig <- function() {
     config.TitlebarBackgroundColor<<- toString(list1[1]) 
   }
   
+  # In version 6.3.10 or later
+  #print("------------ DefaultLanguage ----------------")
+  # Default to English
+  # In version 6.3.10 or later
+  #print("------------ DefaultLanguage ----------------")
+  config.DefaultLanguage <<- "en" #set default if key is not found
+  
+  list1 <- keyValueToList(configtbl, 'DefaultLanguage')
+  if (!is.null(list1) && length(list1) > 0) {
+    lang <- tolower(trimws(toString(list1[1])))
+    if (lang %in% c("en", "fr", "es")) {
+      config.DefaultLanguage <<- lang
+    } else {
+      WarningPrint(paste0(
+        "Invalid DefaultLanguage: '", lang,
+        "'. Defaulting to 'en'."
+      ))
+    }
+  }
+  
+  InfoPrint(paste0(
+    "DefaultLanguage set to: ",
+    switch(config.DefaultLanguage,
+           "en" = "en (English)",
+           "fr" = "fr (French)",
+           "es" = "es (Spanish)")
+  ))
+
+  
+
+  
   # In version 6.2.3 or later
   #print("------------ TitlebarBackgroundGradientColor ----------------")
   list1 <- keyValueToList(configtbl,'TitlebarBackgroundGradientColor')
@@ -791,6 +822,7 @@ printConfig <- function() {
   TSprint(paste0("MainTitleSpanish:",config.MainTitleSpanish))
   TSprint(paste0("MainTitleFrench:",config.MainTitleFrench))
   
+  TSprint(paste0("DefaultLanguage:",config.DefaultLanguage))
   TSprint(paste0("MainLogoHeight:",config.MainLogoHeight))
   #TSprint(paste0("MainLogoTopOffsetPixels:",config.MainLogoTopOffsetPixels))
   
