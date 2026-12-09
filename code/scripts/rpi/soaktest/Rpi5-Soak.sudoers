@@ -1,0 +1,2 @@
+# Permit only the fixed, root-owned diagnostic helper, with no arguments.
+admin ALL=(root) NOPASSWD: /usr/local/sbin/Rpi5-SoakDiagnostics ""

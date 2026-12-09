@@ -1,0 +1,8 @@
+PASS: bash syntax (10 scripts)
+PASS: embedded Python syntax (12 blocks)
+PASS: default and alternative identity, distinct home/group, invalid input, unsafe permissions
+PASS: both LightDM transformations with alternate account and repeated application
+PASS: panel transformation, empty/partial/custom configuration and idempotence
+PASS: mocked Wi-Fi profile enumeration excludes Ethernet
+PASS: new BuildCache relative project path
+Exit status: 0

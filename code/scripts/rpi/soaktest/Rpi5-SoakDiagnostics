@@ -1,0 +1,43 @@
+#!/bin/bash
+# Root-owned, read-only helper for MOTUS_KIOSK soak test diagnostics.
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 077
+if (( EUID != 0 || $# != 0 )); then
+    echo 'This helper requires root and accepts no arguments.' >&2
+    exit 2
+fi
+status=0
+run() {
+    "$@" || { rc=$?; echo "ERROR: Diagnostic failed (exit $rc): $1" >&2; status=1; }
+}
+# This privileged helper loads only the root-installed common helper.
+source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
+motus_load_config || exit 1
+# Expand the glob as the selected account, not as root.
+cache_sizes(){
+    /usr/sbin/runuser -u "$KIOSK_USER" -- /bin/bash -c '
+        shopt -s nullglob
+        caches=("$1"/*/data/cache)
+        if ((${#caches[@]})); then /usr/bin/du "$2" -- "${caches[@]}"; else echo "No kiosk cache directories found."; fi
+    ' _ "$KIOSKS_DIR" "$1"
+}
+echo '=== KIOSK CACHE ==='
+run cache_sizes -sh
+echo
+echo '=== KIOSK CACHE (BYTES) ==='
+run cache_sizes -sb
+echo
+echo '=== JOURNAL DISK USAGE ==='
+run /usr/bin/journalctl --disk-usage --no-pager
+echo
+echo '=== SHINY WARNINGS AND ERRORS - LAST 24 HOURS ==='
+run /usr/bin/journalctl -u motus-shiny.service --since '24 hours ago' -p warning --no-pager
+echo
+echo '=== SYSTEM WARNINGS AND ERRORS - LAST 24 HOURS ==='
+run /usr/bin/journalctl --since '24 hours ago' -p warning --no-pager
+echo
+echo '=== REBOOT HISTORY ==='
+run /usr/bin/journalctl --list-boots --no-pager
+exit "$status"

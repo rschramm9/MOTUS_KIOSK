@@ -1,6 +1,6 @@
 #!/bin/bash
-# MOTUS_DEBIAN_BUILDCACHE.sh — v1.2, 2026-12-04
-# Install in the project code/ subdirectory. Run as the kiosk account.
+# Rpi5-BuildCache.sh — v1.3, 2026-12-08
+# Install in the project code/scripts/rpi/ subdirectory. Run as the kiosk account.
 # All output goes to journald.
 set -u
 export PATH=/usr/local/bin:/usr/bin:/bin
@@ -22,8 +22,8 @@ HOME="$(cut -d: -f6 <<< "$PASSWD_ENTRY")"
 [[ -n "$HOME" && -d "$HOME" && -w "$HOME" ]] || fail 'Invalid or inaccessible home directory'
 export HOME
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || fail 'Cannot resolve script directory'
-[[ ${SCRIPT_DIR##*/} == code ]] || fail "Install this script in the project code/ directory: $SCRIPT_DIR"
-PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)" || fail 'Cannot resolve project directory'
+[[ $SCRIPT_DIR == */code/scripts/rpi ]] || fail "Install this script in code/scripts/rpi/: $SCRIPT_DIR"
+PROJECT_DIR="$(cd -- "$SCRIPT_DIR/../../.." && pwd -P)" || fail 'Cannot resolve project directory'
 [[ -O "$PROJECT_DIR" ]] || fail "Run as the owner of the kiosk project: $PROJECT_DIR"
 cd "$PROJECT_DIR" || fail "Cannot enter $PROJECT_DIR"
 [[ -r startup.cfg ]] || fail 'Cannot read startup.cfg'
