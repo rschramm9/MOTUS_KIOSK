@@ -152,7 +152,82 @@ find4me <-function(mytbl,target){
 # define function for reading the URL
 # returns html page contents or error msg string
 ################################################################################
+################################################################################
+# Define function for reading the URL
+# Returns HTML page contents or error message string
+# Only HTTP status 200 responses are parsed as HTML
+################################################################################
 readUrlWithTimeout <- function(url, timeoutsecs=config.HttpGetTimeoutSeconds) {
+  
+  out <- tryCatch(
+    {
+      
+      # Make the request with timeout and user agent
+      custom_agent <- user_agent(gblUserAgentText)
+      
+      response <- GET(url, timeout(timeoutsecs), custom_agent)
+      
+      # Check HTTP response status before parsing HTML
+      httpStatus <- httr::status_code(response)
+      
+      if (httpStatus != 200L) {
+        
+        errorMsg <- paste0(
+          "HTTP ", httpStatus, " - ",
+          httr::http_status(response)$message
+        )
+        
+        WarningPrint(paste0("HTTP request failed for URL: ", url))
+        WarningPrint(errorMsg)
+        
+        return(errorMsg)
+      }
+      
+      # HTTP request was successful
+      DebugPrint(paste0("HTTP response status: ", httpStatus))
+      
+      # Parse the HTML contents
+      read_html(response)
+      
+    },
+    error=function(cond) {
+      
+      WarningPrint(paste("URL caused an ERROR:", url))
+      WarningPrint("Here's the original error:")
+      
+      s <- conditionMessage(cond)
+      WarningPrint(s)
+      
+      return(s)
+      
+    },
+    warning=function(cond) {
+      
+      WarningPrint(paste("URL caused a WARNING:", url))
+      WarningPrint("Here's the original warning:")
+      
+      s <- conditionMessage(cond)
+      WarningPrint(s)
+      
+      return(s)
+      
+    },
+    finally={
+      
+      InfoPrint(paste("Completed HTML request for URL:", url))
+      
+    }
+    
+  ) # end tryCatch
+  
+  return(out)
+  
+} ### end readUrlWithTimeout()
+
+
+
+
+OLDreadUrlWithTimeout <- function(url, timeoutsecs=config.HttpGetTimeoutSeconds) {
 
   out <- tryCatch(
     { 
@@ -192,6 +267,8 @@ readUrlWithTimeout <- function(url, timeoutsecs=config.HttpGetTimeoutSeconds) {
   
   return(out)
 }  ### end readUrl()
+
+
 
 
 ################################################################################
