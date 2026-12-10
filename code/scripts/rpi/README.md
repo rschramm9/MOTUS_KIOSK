@@ -1,6 +1,6 @@
-# MOTUS_KIOSK Raspberry Pi 5 — v016 installer — pre-release
+# MOTUS_KIOSK Raspberry Pi 5 — v017 installer — pre-release
 
-December 9, 2026. **Pre-release for fresh-card qualification.** GitHub is the installation source; the archive is for release tracking. See Installation Guide v030 for the complete procedure. Do not install from an extracted ZIP or overwrite a working repository. The v016 changes must first be committed to GitHub.
+December 9, 2026. **Pre-release for fresh-card qualification.** GitHub is the installation source; the archive is for release tracking. See Installation Guide v031 for the complete procedure. Do not install from an extracted ZIP or overwrite a working repository. The v017 changes must first be committed to GitHub.
 
 ## Repository layout
 
@@ -12,13 +12,32 @@ Boot Raspberry Pi OS 64-bit Trixie as `admin`. Confirm SSH and network access, a
 
 ```bash
 sudo apt update
-sudo apt install -y git curl acl avahi-daemon
-sudo systemctl enable --now avahi-daemon
 ```
+
+**APT success criteria (issues #001–002):** `sudo apt update` refreshes package metadata; a message such as `24 packages can be upgraded` is normal and is not a failure. It need not report zero upgrades. Continue with the dependency installation once the update has succeeded without repository errors. Do not manually run a full upgrade here; the installer `update` phase handles it.
+
+If APT reports a lock held by `packagekitd`, inspect the reported PID and `systemctl status packagekit.service`. Allow any active package transaction to finish. If PackageKit is idle but holding the lists lock, temporarily stop it:
+
+```bash
+sudo systemctl stop packagekit.service
+sudo apt update
+```
+
+Retry the bootstrap dependency installation after a successful update. Never delete lock files, kill an active package manager, or disable PackageKit permanently. If a different process holds the lock, wait for that process to finish. If the lock persists, stop and investigate rather than proceeding. The same procedure applies if the installer later encounters a lock. A reboot or desktop activation can start PackageKit again.
+
+Then install the bootstrap tools and verify Avahi:
+
+```bash
+sudo apt install -y git curl acl avahi-daemon && \
+sudo systemctl enable --now avahi-daemon && \
+systemctl is-active avahi-daemon
+```
+
+Expected: `active`. Stop on package installation or service errors.
 
 ### 1. Obtain the trusted installer from GitHub as admin
 
-GitHub is the source of the installer and application. The repository is public, and the default branch is `main`. No ZIP extraction, SCP transfer or manual staging of scripts is required. Use the revised v016 files after they have been committed to GitHub. A ZIP is retained only as a versioned archive and for transferring source updates to the repository maintainer.
+GitHub is the source of the installer and application. The repository is public, and the default branch is `main`. No ZIP extraction, SCP transfer or manual staging of scripts is required. Use the revised v017 files after they have been committed to GitHub. A ZIP is retained only as a versioned archive and for transferring source updates to the repository maintainer.
 
 Create a separate admin-owned sparse checkout (the RPi installer tree and Git’s cone-mode ancestor files are checked out; the full application is not duplicated). Run as `admin`, not root. This is a fresh-install procedure; if the destination already exists, stop and review it rather than overwriting it.
 
@@ -101,7 +120,7 @@ From the admin-owned Git installer directory:
 bash Rpi5-InstallSystem.sh update
 ```
 
-On successful completion, reboot manually. Reconnect as `admin`, restore account variables and check the system update results as described in the guide. Return to the admin installer directory:
+Before reboot, update attempts to disable the on-screen keyboard using the locally detected Always Off option. If a warning appears, use `sudo raspi-config` and select Always Off manually; confirm after reboot. On successful completion, reboot manually. Reconnect as `admin`, restore account variables and check the system update results as described in the guide. Return to the admin installer directory:
 
 ```bash
 source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
@@ -109,14 +128,14 @@ motus_load_config && cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && \
 bash Rpi5-InstallSystem.sh prepare
 ```
 
-Complete the guide's mandatory manual Shiny test as the kiosk account and stop the manual process. Return to the trusted admin checkout:
+Prepare installs Firefox or ESR and creates Firefox desktop shortcuts for both accounts. Complete the guide's mandatory manual Shiny and Firefox test: load `motus_load_config` after sourcing the shared helper in each new terminal. Run Shiny as the configured kiosk account and stop the manual process. Return to the trusted admin checkout:
 
 ```bash
 cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && \
 bash Rpi5-InstallSystem.sh activate
 ```
 
-Verify Shiny and LightDM. Do not reboot between activation and desktop configuration.
+Verify Shiny and LightDM (both installers now capture stderr/stdout and verify user, timeout and session). Do not reboot between activation and desktop configuration.
 
 ```bash
 bash Rpi5-InstallDesktop.sh
@@ -129,7 +148,7 @@ cd "$HOME/Projects/MOTUS_KIOSK" && \
 bash code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh
 ```
 
-Restart OpenKiosk and verify status panel suppression. For BuildCache, use `bash code/scripts/rpi/Rpi5-BuildCache.sh` from the kiosk checkout. For optional soak setup and privileged security maintenance, use the trusted admin-owned checkout. See v030 for details.
+Restart OpenKiosk and verify status panel suppression. For BuildCache, use `bash code/scripts/rpi/Rpi5-BuildCache.sh` from the kiosk checkout. For optional soak setup and privileged security maintenance, use the trusted admin-owned checkout. See v031 for details.
 
 ## Security v003
 
@@ -137,4 +156,4 @@ Preserves the v002 keyboard code and baseline directory. Adds kiosk-account-spec
 
 ## Validation and limitations
 
-See VALIDATION_RESULTS.txt (included in the versioned archive). Local syntax and mocked/fixture tests only; no actual system configuration was changed by the validation utility. The earlier manual Wi-Fi security tests on motus passed: netman absent, radio recovery in six seconds, invalid temporary profile failed without visual dialog or credential exposure, valid profile restored in five seconds, and reboot persistence. Those tests do not qualify the new v003 implementation. External access-point interruption, Wi-Fi-only offline banner recovery, fresh SD card alternate account installation, and extended soak remain open. Retry count zero removes the normal finite retry limit but is not a guarantee against all failure modes. See the v030 guide and changelog for outstanding qualification requirements.
+See VALIDATION_RESULTS.txt (included in the versioned archive). Local syntax and mocked/fixture tests only; no actual system configuration was changed by the validation utility. The earlier manual Wi-Fi security tests on motus passed: netman absent, radio recovery in six seconds, invalid temporary profile failed without visual dialog or credential exposure, valid profile restored in five seconds, and reboot persistence. Integrated v003 configuration and reboot persistence passed on the v016 fresh-card installation using `motus-user`; physical security tests, external access-point interruption, banner recovery after apparent Motus outage, v017 fresh-card installation and extended soak remain open. Retry count zero removes the normal finite retry limit but is not a guarantee against all failure modes. See the v031 guide and changelog for outstanding qualification requirements.

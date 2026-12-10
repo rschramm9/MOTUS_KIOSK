@@ -45,8 +45,10 @@ for original in ('',base,'[panel]\nwidgets_right=clock netman spacing2 updater\n
  if 'custom=yes' in original: assert 'custom=yes' in result
  if '[other]' in original: assert 'foo=bar' in result
 print('PASS: panel transformation, empty/partial/custom configuration and idempotence')
+original_check_output=subprocess.check_output
 ns['subprocess'].check_output=lambda args,**kw: ('11111111-1111-1111-1111-111111111111:802-11-wireless\n22222222-2222-2222-2222-222222222222:802-3-ethernet\n' if args[1]=='-t' else 'yes\n-1\n')
 assert list(ns['wifi_profiles']())==[('11111111-1111-1111-1111-111111111111','yes','-1')]
+subprocess.check_output=original_check_output
 print('PASS: mocked Wi-Fi profile enumeration excludes Ethernet')
 wrapper=(root/'Rpi5-BuildCache.sh').read_text()
 assert '"$SCRIPT_DIR/../../.."' in wrapper and '*/code/scripts/rpi' in wrapper
@@ -84,3 +86,43 @@ with tempfile.TemporaryDirectory() as t:
  (admin/'revision.txt').write_text('new revision\n'); git(admin,'add','revision.txt'); git(admin,'commit','-qm','advance')
  check_git(False)
  print('PASS: real Git commits; protected admin checkout; clean installer paths; matching revision; mismatch and dirty-tree rejection; unrelated local data allowed')
+
+# Regression #006: actual shared verification function, stdout/stderr, whitespace,
+# default and alternate users, failures, wrong timeout/session and conflicting values.
+for user in ('MOTUS_USER','motus-user'):
+ for stream in (1,2):
+  for indent in ('','  ','\t'):
+   fixture=f'   [Seat:*]\n{indent}B  autologin-user={user}\n{indent}B  autologin-user-timeout=0\n{indent}B  autologin-session=rpd-labwc\nSources:\nB  /etc/lightdm/lightdm.conf\n'
+   def verify(config, expected=True, rc=0):
+    command='source "$1"; sudo(){ printf "%s" "$FIXTURE" >&"$STREAM"; return "$MOCK_RC"; }; motus_verify_lightdm "$2"'
+    result=subprocess.run(['bash','-c',command,'_',str(root/'Rpi5-InstallCommon.sh'),user],env={**os.environ,'FIXTURE':config,'STREAM':str(stream),'MOCK_RC':str(rc)},capture_output=True,text=True)
+    assert (result.returncode==0)==expected,(result.stdout,result.stderr)
+   verify(fixture); verify('',False); verify(fixture,False,1)
+   verify(fixture.replace('autologin-user='+user,'autologin-user=admin'),False)
+   verify(fixture.replace('timeout=0','timeout=10'),False)
+   verify(fixture.replace('session=rpd-labwc','session=other'),False)
+   verify(fixture+'A  autologin-user=admin\n',False)
+print('PASS: LightDM effective verification, stdout/stderr, whitespace, both usernames, missing/wrong/conflicting settings, failed command')
+# Regression #005: run exact embedded launcher writer in isolated homes, no sudo.
+body=next(body for name,body in blocks if name=='Rpi5-InstallSystem.sh' and "target=desktop/'Firefox.desktop'" in body)
+with tempfile.TemporaryDirectory() as t:
+ for account in ('admin','motus-user'):
+  home=pathlib.Path(t)/account; home.mkdir(); env={**os.environ,'HOME':str(home)}
+  target=home/'Desktop/Firefox.desktop'
+  for executable in ('/usr/bin/firefox','/usr/bin/firefox-esr'):
+   subprocess.run(['python3','-c',body,executable],env=env,check=True)
+   assert target.stat().st_mode & 0o111 and 'Exec='+executable+' %u' in target.read_text()
+   assert 'quick_exec = 1' in (home/'.config/pcmanfm/default/pcmanfm.conf').read_text()
+  assert 'Exec=/usr/bin/firefox %u' in target.with_name(target.name+'.pre-motus.bak').read_text()
+print('PASS: Firefox launcher generation for both homes, ESR alternative, executable bit, quick_exec and backup')
+
+# Regression #003: current menu uses S3 Always Off, NOT S2 Autodetect.
+with tempfile.TemporaryDirectory() as t:
+ fixture=pathlib.Path(t)/'raspi-config'
+ for off in ('S3','S7'):
+  fixture.write_text('do_squeekboard() {\n  "S1 Always On" "On-screen keyboard always enabled"\n  "S2 Autodetect" "On-screen keyboard enabled if touch device found"\n  "'+off+' Always Off" "On-screen keyboard disabled"\n}\n')
+  result=subprocess.check_output(['bash','-c','source "$1"; motus_osk_off_choice "$2"','_',str(root/'Rpi5-InstallCommon.sh'),str(fixture)],text=True).strip()
+  assert result==off
+ fixture.write_text('do_squeekboard() {\n  "S2 Autodetect" "On-screen keyboard enabled if touch device found"\n}\n')
+ assert not subprocess.check_output(['bash','-c','source "$1"; motus_osk_off_choice "$2"','_',str(root/'Rpi5-InstallCommon.sh'),str(fixture)],text=True).strip()
+print('PASS: on-screen keyboard menu selector (Always Off, changed menu numbering, no unsafe fallback)')

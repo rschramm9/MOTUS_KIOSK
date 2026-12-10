@@ -1,5 +1,8 @@
+v017 local development validation — December 9, 2026
+Baseline six edited files matched tested Git revision 3751ac8a27a9f30b69e1ede2aefd332459b910db.
+
 PASS: bash syntax (10 scripts)
-PASS: embedded Python syntax (12 blocks)
+PASS: embedded Python syntax (13 blocks)
 PASS: default and alternative identity, distinct home/group, invalid input, unsafe permissions
 PASS: both LightDM transformations with alternate account and repeated application
 PASS: panel transformation, empty/partial/custom configuration and idempotence
@@ -7,4 +10,8 @@ PASS: mocked Wi-Fi profile enumeration excludes Ethernet
 PASS: new BuildCache relative project path
 PASS: actual sparse admin and full kiosk Git clones from a local bare remote
 PASS: real Git commits; protected admin checkout; clean installer paths; matching revision; mismatch and dirty-tree rejection; unrelated local data allowed
-Exit status: 0
+PASS: LightDM effective verification, stdout/stderr, whitespace, both usernames, missing/wrong/conflicting settings, failed command
+PASS: Firefox launcher generation for both homes, ESR alternative, executable bit, quick_exec and backup
+PASS: on-screen keyboard menu selector (Always Off, changed menu numbering, no unsafe fallback)
+
+No actual Pi package installation, LightDM, raspi-config or system changes were executed by these tests. Fresh hardware qualification pending.

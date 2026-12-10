@@ -44,7 +44,7 @@ motus_admin_checkout_revision(){
     local dir repo revision status mode
     dir=$(cd -- "$1" && pwd -P) || { motus_error 'Installer directory not accessible'; return 1; }
     repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || {
-        motus_error 'Use the admin-owned Git checkout (see Installation Guide v030), not an extracted archive.'; return 1; }
+        motus_error 'Use the admin-owned Git checkout (see Installation Guide v031), not an extracted archive.'; return 1; }
     [[ $dir == "$repo/code/scripts/rpi" && -O $repo && -O $dir ]] || {
         motus_error 'Expected the admin-owned Git checkout at code/scripts/rpi.'; return 1; }
     mode=$(stat -c %a -- "$repo") || return 1
@@ -58,10 +58,34 @@ motus_check_install_revision(){
     local admin_revision kiosk_revision status
     admin_revision=$(motus_admin_checkout_revision "$1") || return 1
     kiosk_revision=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" rev-parse --verify HEAD) || {
-        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v030.'; return 1; }
+        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v031.'; return 1; }
     [[ $admin_revision == "$kiosk_revision" ]] || {
         motus_error "Git revision mismatch: admin=$admin_revision kiosk=$kiosk_revision. Review both before continuing."; return 1; }
     status=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" status --porcelain --untracked-files=all -- code/scripts/rpi) || return 1
     [[ -z $status ]] || { motus_error 'Kiosk installer directory has uncommitted changes; review before installing.'; return 1; }
     printf 'Installer and application Git revision: %s\n' "$admin_revision"
+}
+
+# LightDM writes --show-config to stderr on Raspberry Pi OS Trixie.
+motus_verify_lightdm(){
+    local expected=$1 effective key value
+    effective=$(sudo lightdm --show-config 2>&1) || {
+        printf '%s\n' "$effective" >&2; motus_error 'LightDM configuration query failed; do not reboot.'; return 1; }
+    printf '%s\n' "$effective"
+    for key in autologin-user autologin-user-timeout autologin-session; do
+        value=$(printf '%s\n' "$effective" | sed -nE "s/^[[:space:]]*[A-Z][[:space:]]+${key}=([^[:space:]]+)[[:space:]]*$/\\1/p" | sort -u)
+        case $key in
+            autologin-user) [[ $value == "$expected" ]] ;;
+            autologin-user-timeout) [[ $value == 0 ]] ;;
+            autologin-session) [[ $value == rpd-labwc ]] ;;
+        esac || { motus_error "Unexpected effective LightDM $key='$value'; do not reboot."; return 1; }
+    done
+    printf 'LightDM effective autologin verified: %s / rpd-labwc / timeout 0\n' "$expected"
+}
+
+# Inspect the locally installed menu: S3 is Always Off in current upstream,
+# but never assume a numeric choice from a different release.
+motus_osk_off_choice(){
+    sed -n '/^do_squeekboard[[:space:]]*()/,/^}/p' "$1" |
+      sed -nE 's/.*"(S[0-9]+)[[:space:]]+Always Off"[[:space:]]+"On-screen keyboard disabled".*/\1/p' | sort -u
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# v016: run as admin from the trusted Git checkout before cloning the kiosk application.
+# v017: run as admin from the trusted Git checkout before cloning the kiosk application.
 set -Eeuo pipefail
 [[ $(id -un) == admin ]] || { echo 'Run as admin, without sudo.' >&2; exit 1; }
 (( $# <= 1 )) || { echo "Usage: bash $0 [kiosk-username]" >&2; exit 2; }

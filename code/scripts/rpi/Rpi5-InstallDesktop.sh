@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MOTUS_KIOSK desktop configuration — Raspberry Pi 5 / Debian 13
-# v016: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
+# v017: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
 set -Eeuo pipefail
 trap 'echo "ERROR: Desktop configuration did not complete. No reboot has been initiated. Correct the error and rerun: bash Rpi5-InstallDesktop.sh" >&2' ERR
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -268,7 +268,7 @@ Comment={description}
 Exec={script} {action}
 Icon={icon}
 Terminal=true
-Categories=System;Utility;
+Categories=System;
 StartupNotify=false
 ''')
         target.chmod(0o755)
@@ -289,9 +289,7 @@ done
 [[ -f "$SCRIPT_DIR/Rpi5-SecureKioskDesktop.sh" ]] || fail 'Desktop security script missing.'
 sudo bash "$SCRIPT_DIR/Rpi5-SecureKioskDesktop.sh" --apply
 sudo systemctl set-default graphical.target
-effective=$(sudo lightdm --show-config)
-printf '%s\n' "$effective"
-[[ $(printf '%s\n' "$effective" | sed -nE 's/^[A-Z][[:space:]]+autologin-user=([^[:space:]]+).*$/\1/p' | tail -n 1) == "$KIOSK_USER" ]] || fail 'Unexpected effective LightDM account; do not reboot.'
+motus_verify_lightdm "$KIOSK_USER" || fail 'Unexpected effective LightDM configuration; do not reboot.'
 sudo -u "$KIOSK_USER" grep -nFx '/bin/OpenKiosk &' "$KIOSK_HOME/.config/labwc/autostart"
 printf '\nSUCCESS: Desktop setup is complete, including kiosk account RStudio and both accounts Shiny management launchers.\n'
 printf 'Reboot the Raspberry Pi and test that MOTUS_KIOSK automatically starts.\n'

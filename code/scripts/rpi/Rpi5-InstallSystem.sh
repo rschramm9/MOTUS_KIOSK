@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v016 pre-release
+# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v017 pre-release
 # Run from the admin-owned Git checkout, code/scripts/rpi: bash Rpi5-InstallSystem.sh update|prepare|activate
 set -Eeuo pipefail
 
@@ -65,7 +65,7 @@ if [[ $MODE != update ]]; then
 id "$USER_NAME" >/dev/null 2>&1 || die "Missing $USER_NAME account."
 # Test as the owner first: an admin directory-traversal failure is NOT a missing repo.
 if ! sudo -H -u "$USER_NAME" test -e "$APP_DIR/.git"; then
-  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v030 first."
+  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v031 first."
 fi
 [[ -d /usr/share/wayland-sessions ]] || die 'Expected graphical Raspberry Pi OS installation.'
 need curl
@@ -170,6 +170,27 @@ update(){
     no|n) echo 'EEPROM update not requested.' ;;
     *) die 'Invalid EEPROM choice.' ;;
   esac
+  log 'Disable the on-screen keyboard before the planned reboot'
+  # Select the disabled option from the installed raspi-config, not a guessed menu number.
+  local osk_choice
+  if command -v raspi-config >/dev/null && grep -q '^do_squeekboard()\|^do_squeekboard ()' "$(command -v raspi-config)"; then
+    # Only accept an unambiguous choice from the on-screen keyboard function itself.
+    osk_choice=$(motus_osk_off_choice "$(command -v raspi-config)")
+    if [[ $osk_choice =~ ^S[0-9]+$ ]]; then
+      backup_once /etc/xdg/autostart/squeekboard.desktop
+      backup_once /etc/xdg/labwc-greeter/autostart
+      backup_once /usr/share/labwc/autostart
+    fi
+    if [[ $osk_choice =~ ^S[0-9]+$ ]] && sudo raspi-config nonint do_squeekboard "$osk_choice" && \
+       ! sudo test -e /etc/xdg/autostart/squeekboard.desktop; then
+      echo 'On-screen keyboard autostart disabled; confirm after reboot.'
+    else
+      echo 'WARNING: Could not safely select the on-screen keyboard option automatically.'
+      echo 'Before reboot, run sudo raspi-config, locate On-screen Keyboard, select Always Off (Disabled); verify after reboot.'
+    fi
+  else
+    echo 'WARNING: On-screen keyboard command unavailable; use the desktop/raspi-config setting if present and verify after reboot.'
+  fi
   sudo install -d -o root -g root -m 0755 /var/lib/motus-install
   printf '%s\n' "$BOOT_ID" | sudo tee "$STATE" >/dev/null
   log 'Update phase complete. Reboot manually; then verify uname -a and sudo rpi-eeprom-update.'
@@ -187,6 +208,45 @@ prepare(){
     libgdal-dev libgeos-dev libproj-dev libudunits2-dev \
     libfontconfig1-dev libharfbuzz-dev libfribidi-dev \
     libfreetype6-dev libpng-dev libtiff-dev libjpeg-dev
+  log 'Install Firefox for independent local Shiny browser testing'
+  local firefox_bin firefox_pkg account candidate
+  candidate=$(apt-cache policy firefox | awk '/Candidate:/ {print $2; exit}')
+  if [[ -n $candidate && $candidate != '(none)' ]]; then
+    firefox_pkg=firefox
+  else
+    firefox_pkg=firefox-esr
+  fi
+  sudo apt-get install -y "$firefox_pkg"
+  firefox_bin=$(command -v "$firefox_pkg") || die 'Firefox executable missing after installation.'
+  "$firefox_bin" --version
+  for account in "$ADMIN_NAME" "$USER_NAME"; do
+    sudo -H -u "$account" python3 - "$firefox_bin" <<'PYFIREFOX'
+from pathlib import Path
+import sys, shutil, configparser
+home=Path.home()
+desktop=home/'Desktop'
+desktop.mkdir(parents=True, exist_ok=True)
+target=desktop/'Firefox.desktop'
+backup=target.with_name(target.name+'.pre-motus.bak')
+if target.exists() and not backup.exists():
+    shutil.copy2(target, backup)
+target.write_text('[Desktop Entry]\nVersion=1.0\nType=Application\nName=Firefox\nComment=Independent browser for kiosk testing\nExec='+sys.argv[1]+' %u\nIcon='+Path(sys.argv[1]).name+'\nTerminal=false\nCategories=Network;WebBrowser;\nStartupNotify=true\n')
+target.chmod(0o755)
+p=home/'.config/pcmanfm/default/pcmanfm.conf'
+p.parent.mkdir(parents=True, exist_ok=True)
+b=p.with_name(p.name+'.pre-motus.bak')
+if p.exists() and not b.exists(): shutil.copy2(p,b)
+c=configparser.ConfigParser(interpolation=None); c.optionxform=str
+if p.exists(): c.read(p)
+if not c.has_section('config'): c.add_section('config')
+c.set('config','quick_exec','1')
+with p.open('w') as f: c.write(f)
+PYFIREFOX
+    local account_home
+    account_home=$(getent passwd "$account" | cut -d: -f6)
+    sudo -H -u "$account" desktop-file-validate "$account_home/Desktop/Firefox.desktop"
+    [[ $(sudo -H -u "$account" stat -c %U "$account_home/Desktop/Firefox.desktop") == "$account" ]] || die 'Firefox launcher ownership incorrect.'
+  done
   configure_avahi
 
   log 'Grant admin full access across kiosk account home, including default ACL inheritance'
@@ -304,8 +364,9 @@ PREPARE COMPLETED. MANUAL CHECKPOINT BEFORE ACTIVATE:
   2. In terminal 1 (as admin):
      cd "$APP_DIR"
      sudo -H -u "$USER_NAME" /usr/bin/Rscript -e "shiny::runApp('.', host='127.0.0.1', port=8081, launch.browser=FALSE)"
-  3. In terminal 2: curl -fI http://127.0.0.1:8081
-  4. On the Pi, open the already installed browser to http://localhost:8081 (if available).
+  3. In terminal 2: source /usr/local/lib/motus-kiosk/Rpi5-InstallCommon.sh
+     motus_load_config && curl -fI http://127.0.0.1:8081
+  4. On the Pi, open Firefox from the desktop to http://localhost:8081.
   5. IMPORTANT: Ctrl+C in terminal 1 to stop manual Shiny.
   6. Check: sudo ss -ltnp '( sport = :8081 )'  # no LISTEN rows
   7. Only then, return to the admin-owned Git installer directory:
@@ -416,16 +477,7 @@ settings=f'\nautologin-user={sys.argv[1]}\nautologin-user-timeout=0\nautologin-s
 p.write_text(s[:start]+settings+body+s[end:])
 PY
   sudo systemctl set-default graphical.target
-  local lightdm_effective autologin_effective session_effective
-  lightdm_effective=$(sudo lightdm --show-config)
-  printf '%s\n' "$lightdm_effective"
-  autologin_effective=$(printf '%s\n' "$lightdm_effective" | sed -nE 's/^[A-Z][[:space:]]+autologin-user=([^[:space:]]+).*$/\1/p' | tail -n 1)
-  session_effective=$(printf '%s\n' "$lightdm_effective" | sed -nE 's/^[A-Z][[:space:]]+autologin-session=([^[:space:]]+).*$/\1/p' | tail -n 1)
-  [[ "$autologin_effective" == "$USER_NAME" ]] \
-    || die "LightDM effective autologin is '$autologin_effective' (expected '$USER_NAME'). Do not reboot."
-  [[ "$session_effective" == rpd-labwc ]] \
-    || die "LightDM autologin session is '$session_effective' (expected rpd-labwc)."
-  log 'LightDM effective autologin verified'
+  motus_verify_lightdm "$USER_NAME" || die 'LightDM verification failed. Do not reboot.'
   log 'Activation complete. Reboot MANUALLY once verified.'
   echo 'NEXT: Without rebooting, run bash Rpi5-InstallDesktop.sh as admin from the trusted Git installer directory (code/scripts/rpi).'
   echo 'This programs OpenKiosk and Labwc autostart; reboot only after it completes.'
