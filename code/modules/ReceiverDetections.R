@@ -320,7 +320,8 @@ SERVER_ReceiverDetections <- function(id, i18n_r, lang, rcvr) {
       z <- selectedreceiver$receiverDeploymentID
       
       # clear global dataframe before loop
-      detections_df <<- data.frame()
+      ####TODO######detections_df <<- data.frame()
+      detections_df <<- empty_receiverDeploymentDetection_df()
       
       for (id in z) {
         #print(paste0("mytagstotable() --for id in z--"))
@@ -330,7 +331,8 @@ SERVER_ReceiverDetections <- function(id, i18n_r, lang, rcvr) {
         if(nrow(tmp_df)<=0) {  # failed to get results... try the inactive cache
           message("receiverDeploymentDetections request failed - try Inactive cache")
                 DebugPrint("receiverDeploymentDetections request failed - try Inactive cache")
-                df <<- receiverDeploymentDetections(id, config.EnableReadCache, config.InactiveCacheAgeLimitMinutes, withSpinner=FALSE,spinnerText=usespinnertext)
+              #####TODO####  df <<- receiverDeploymentDetections(id, config.EnableReadCache, config.InactiveCacheAgeLimitMinutes, withSpinner=FALSE,spinnerText=usespinnertext)
+              tmp_df <<- receiverDeploymentDetections(id, config.EnableReadCache, config.InactiveCacheAgeLimitMinutes, withSpinner=FALSE,spinnerText=usespinnertext)
         }
         
         # only append if rows exist
@@ -349,7 +351,10 @@ SERVER_ReceiverDetections <- function(id, i18n_r, lang, rcvr) {
       # for the left panel.  Nore the exclusion list is used again further down to
       # exclude for detections in the flightpath for other receivers
       
-      if( length(gblIgnoreByTagReceiverDate_df > 0 )){
+      #####if( length(gblIgnoreByTagReceiverDate_df > 0 )){
+        if (nrow(gblIgnoreByTagReceiverDate_df) > 0 &&
+            nrow(detections_df) > 0) {
+          
   
         for(i in 1:nrow(gblIgnoreByTagReceiverDate_df)) {
           row <- gblIgnoreByTagReceiverDate_df[i,]
@@ -521,9 +526,17 @@ SERVER_ReceiverDetections <- function(id, i18n_r, lang, rcvr) {
 #      #lowercase
 #      species_key <<- tolower(species_key)
     #New 16Oct2026
-      DebugPrint(paste0("calling get_species_key using:", selected_species))
-      species_key <<- get_species_key(selected_species, species_lookup)
-      
+    #  DebugPrint(paste0("calling get_species_key using:", selected_species))
+    #  species_key <<- get_species_key(selected_species, species_lookup)
+     
+      #New 09Dec2026 
+      if (is_empty(selected_species) || is.na(selected_species)) {
+        DebugPrint("No species name available - using unknown")
+        species_key <<- "unknown"
+      } else {
+        DebugPrint(paste0("calling get_species_key using:", selected_species))
+        species_key <<- get_species_key(selected_species, species_lookup)
+      }
       
       DebugPrint("calling updateSpeciesInfo")
       updateSpeciesInfo()
