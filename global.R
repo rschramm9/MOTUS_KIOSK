@@ -1,7 +1,7 @@
 ######## I put github release version and other data here ############
 ######## so it can be displayed on the footer of the kiosk window ####
-gblFooterText <- "MOTUS_KIOSK vsn 6.3.10d 07-Dec-2026"
-gblUserAgentText <- "MOTUS_KIOSK vsn 6.3.9"
+gblFooterText <- "MOTUS_KIOSK vsn 6.3.11 09-Dec-2026"
+gblUserAgentText <- "MOTUS_KIOSK vsn 6.3.11"
 mytoggle<<-FALSE #useful global variable for debugging
 
 
