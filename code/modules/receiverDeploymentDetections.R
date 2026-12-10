@@ -127,7 +127,7 @@ receiverDeploymentDetections <- function(receiverDeploymentID, useReadCache=1, c
     return(onError_df)
   }
   
-  DebugPrint("begin scraping html results")
+
   page <- result[[1]]
   #print(class(page))
   
@@ -137,8 +137,17 @@ receiverDeploymentDetections <- function(receiverDeploymentID, useReadCache=1, c
     DebugPrint("We got an xml document page")
   }else{
     DebugPrint("We dont have an xml document - returning onError df")
+    WarningPrint("Motus request did not return an XML document")
+    
+    if (is.character(page)) {
+      WarningPrint(paste0("Request failure: ", page))
+    }
     return(onError_df)
   }
+  
+  DebugPrint("begin scraping html results")
+  
+
   
   # next test for a redirect to motus HomePage 
   # eg. if called with an ID that doesnt exist,
