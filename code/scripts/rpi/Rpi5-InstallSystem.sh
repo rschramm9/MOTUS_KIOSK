@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v017 pre-release
+# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v019 pre-release
 # Run from the admin-owned Git checkout, code/scripts/rpi: bash Rpi5-InstallSystem.sh update|prepare|activate
 set -Eeuo pipefail
 
@@ -8,6 +8,7 @@ ADMIN_NAME=admin
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$SCRIPT_DIR/Rpi5-InstallCommon.sh"
 motus_load_config || exit 1
+motus_require_kiosk_identity || exit 1
 USER_NAME=$KIOSK_USER
 LIB_DIR=/opt/motus/R-library
 DEB_RSTUDIO=rstudio-2026.09.1-185-arm64.deb
@@ -65,7 +66,7 @@ if [[ $MODE != update ]]; then
 id "$USER_NAME" >/dev/null 2>&1 || die "Missing $USER_NAME account."
 # Test as the owner first: an admin directory-traversal failure is NOT a missing repo.
 if ! sudo -H -u "$USER_NAME" test -e "$APP_DIR/.git"; then
-  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v031 first."
+  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v033 first."
 fi
 [[ -d /usr/share/wayland-sessions ]] || die 'Expected graphical Raspberry Pi OS installation.'
 need curl
@@ -196,6 +197,93 @@ update(){
   log 'Update phase complete. Reboot manually; then verify uname -a and sudo rpi-eeprom-update.'
   echo 'NEXT: sudo reboot; reconnect as admin; then:'
   echo 'cd "$HOME/Projects/MOTUS_KIOSK/code/scripts/rpi" && bash Rpi5-InstallSystem.sh prepare' 
+}
+
+# Configure only a new kiosk, or verify that existing work matches the saved identity.
+# Execute as the kiosk owner. The Python code comes from the trusted admin script.
+configure_named_kiosk(){
+  sudo -H -u "$USER_NAME" python3 - "$1" "$APP_DIR" "$KIOSKS_DIR" "$KIOSK_NAME" "$KIOSK_ADMIN_EMAIL" <<'KIOSK_PY'
+from pathlib import Path
+import re, shutil, subprocess, sys, tempfile
+
+mode, app, kiosks, name, email = sys.argv[1:]
+app, kiosks = Path(app), Path(kiosks)
+target = kiosks / name
+startup = app / 'startup.cfg'
+expected = {'KiosksPath': str(kiosks), 'StartKiosk': name, 'KioskCfgFile': 'kiosk.cfg'}
+
+def exists(p):
+    return p.exists() or p.is_symlink()
+
+def regular(p):
+    if p.is_symlink() or not p.is_file():
+        raise SystemExit(f'ERROR: expected regular configuration file: {p}')
+
+def field_pattern(key):
+    return re.compile(r'(?m)^[ \t]*' + re.escape(key) + r'[ \t]*=[^\r\n]*')
+
+def verify_field(p, key, value):
+    regular(p)
+    matches = field_pattern(key).findall(p.read_text(encoding='utf-8'))
+    if len(matches) != 1 or matches[0].strip() != f'{key}="{value}"':
+        raise SystemExit(f'ERROR: {p}: {key} missing, duplicated or differs from saved selection. Existing file preserved; inspect manually.')
+
+def verify_kiosk():
+    if target.is_symlink() or not target.is_dir():
+        raise SystemExit(f'ERROR: expected kiosk directory: {target}')
+    verify_field(target / 'kiosk.cfg', 'AdminContact', email)
+
+def verify_startup():
+    for key, value in expected.items():
+        verify_field(startup, key, value)
+
+if mode not in ('prepare', 'verify'):
+    raise SystemExit('ERROR: invalid kiosk configuration mode')
+# Refuse conflicting existing files before creating anything.
+if exists(startup):
+    verify_startup()
+elif mode == 'verify':
+    raise SystemExit('ERROR: startup.cfg missing; run prepare first.')
+if exists(target):
+    verify_kiosk()
+elif mode == 'verify':
+    raise SystemExit('ERROR: named kiosk missing; run prepare first.')
+else:
+    if kiosks.is_symlink():
+        raise SystemExit('ERROR: kiosk parent directory is a symlink; inspect manually.')
+    kiosks.mkdir(parents=True, exist_ok=True)
+    # A failed clone or edit never publishes a partially configured named kiosk.
+    with tempfile.TemporaryDirectory(prefix='.motus-init-', dir=kiosks) as tmp:
+        staged = Path(tmp) / 'kiosk'
+        subprocess.run(['cp', '-a', '--', str(app / 'kiosks' / 'DEFAULT'), str(staged)], check=True)
+        cfg = staged / 'kiosk.cfg'
+        regular(cfg)
+        # Preserve original line endings, encoding and other configuration lines.
+        with cfg.open('r', encoding='utf-8', newline='') as f:
+            data = f.read()
+        pattern = field_pattern('AdminContact')
+        matches = pattern.findall(data)
+        if len(matches) != 1 or matches[0].strip() != 'AdminContact="your_email@your_email.com"':
+            raise SystemExit('ERROR: DEFAULT kiosk.cfg must contain exactly one expected AdminContact placeholder.')
+        updated = pattern.sub(lambda _: f'AdminContact="{email}"', data)
+        with cfg.open('w', encoding='utf-8', newline='') as f:
+            f.write(updated)
+        verify_field(cfg, 'AdminContact', email)
+        # GNU mv: do not overwrite any target that appears during staging.
+        subprocess.run(['mv', '-T', '-n', '--', str(staged), str(target)], check=True)
+        if staged.exists():
+            raise SystemExit('ERROR: named kiosk appeared during staging; existing directory preserved.')
+    print(f'Created named kiosk: {target}')
+if not exists(startup):
+    # Exclusive creation prevents replacement of any existing startup.cfg.
+    with startup.open('x', encoding='utf-8') as f:
+        for key, value in expected.items():
+            f.write(f'{key}="{value}"\n')
+    print('Created startup.cfg')
+verify_kiosk()
+verify_startup()
+print(f'Kiosk identity verified: {name}; AdminContact and startup.cfg match saved configuration.')
+KIOSK_PY
 }
 
 prepare(){
@@ -330,32 +418,16 @@ with p.open('w') as f: c.write(f)
 PY
   desktop-file-validate "$HOME/Desktop/RStudio.desktop"
 
-  log 'Initialize NEW_KIOSK and startup.cfg without overwriting existing work'
-  sudo -H -u "$USER_NAME" mkdir -p "$KIOSK_HOME/Documents/kiosks"
-  if [[ ! -e "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK" ]]; then
-    sudo -H -u "$USER_NAME" cp -a "$APP_DIR/kiosks/DEFAULT" "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK"
-  else
-    echo 'Existing NEW_KIOSK preserved (not copied over).'
-  fi
-  if [[ ! -e "$APP_DIR/startup.cfg" ]]; then
-    sudo -H -u "$USER_NAME" tee "$APP_DIR/startup.cfg" >/dev/null <<EOF
-KiosksPath="$KIOSK_HOME/Documents/kiosks"
-StartKiosk="NEW_KIOSK"
-KioskCfgFile="kiosk.cfg"
-EOF
-  else
-    echo 'Existing startup.cfg preserved. Verify it points to NEW_KIOSK.'
-  fi
-  [[ -f "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK/kiosk.cfg" ]] || die 'Missing NEW_KIOSK/kiosk.cfg'
-  grep -Fxq 'StartKiosk="NEW_KIOSK"' "$APP_DIR/startup.cfg" || die 'startup.cfg does not select NEW_KIOSK; inspect manually.'
+  log "Initialize $KIOSK_NAME and startup.cfg without overwriting existing work"
+  configure_named_kiosk prepare || die 'Named kiosk configuration failed; inspect the preceding error.'
 
   # The kiosk directory was just created; make sure its cache is writable.
   grant_admin_access
-  sudo -H -u "$USER_NAME" test -r "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK/kiosk.cfg" \
-    || die 'kiosk account cannot read NEW_KIOSK/kiosk.cfg'
+  sudo -H -u "$USER_NAME" test -r "$KIOSKS_DIR/$KIOSK_NAME/kiosk.cfg" \
+    || die "kiosk account cannot read $KIOSK_NAME/kiosk.cfg"
   sudo -H -u "$USER_NAME" bash -c 'tmp=$(mktemp "$1/.motus-permissions.XXXXXX") && rm -f "$tmp"' _ \
-    "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK/data/cache" \
-    || die 'kiosk account cannot write to NEW_KIOSK/data/cache'
+    "$KIOSKS_DIR/$KIOSK_NAME/data/cache" \
+    || die "kiosk account cannot write to $KIOSK_NAME/data/cache"
 
   cat <<EOF
 
@@ -379,13 +451,14 @@ EOF
 activate(){
   need setfacl
   log 'Confirm kiosk account can read the repository and write the named kiosk cache'
+  configure_named_kiosk verify || die 'Named kiosk configuration differs from saved identity; inspect manually.'
   grant_admin_access
   sudo -H -u "$USER_NAME" test -r "$APP_DIR/startup.cfg" || die "kiosk account cannot read $APP_DIR/startup.cfg"
-  sudo -H -u "$USER_NAME" test -r "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK/kiosk.cfg" \
-    || die 'kiosk account cannot read NEW_KIOSK/kiosk.cfg'
+  sudo -H -u "$USER_NAME" test -r "$KIOSKS_DIR/$KIOSK_NAME/kiosk.cfg" \
+    || die "kiosk account cannot read $KIOSK_NAME/kiosk.cfg"
   sudo -H -u "$USER_NAME" bash -c 'tmp=$(mktemp "$1/.motus-permissions.XXXXXX") && rm -f "$tmp"' _ \
-    "$KIOSK_HOME/Documents/kiosks/NEW_KIOSK/data/cache" \
-    || die 'kiosk account cannot write to NEW_KIOSK/data/cache'
+    "$KIOSKS_DIR/$KIOSK_NAME/data/cache" \
+    || die "kiosk account cannot write to $KIOSK_NAME/data/cache"
 
   log 'Check TCP port 8081 is free before enabling the service'
   local listeners

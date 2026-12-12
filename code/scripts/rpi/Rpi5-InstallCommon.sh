@@ -11,14 +11,76 @@ motus_secure_path(){
     mode=$(stat -c %a -- "$p") || return 1
     [[ $owner == 0 && $mode =~ ^[0-7]+$ ]] && (( (8#$mode & 0022) == 0 ))
 }
+motus_valid_kiosk_name(){
+    local LC_ALL=C
+    [[ $1 =~ ^[A-Za-z0-9_-]{4,12}$ ]]
+}
+# Common unquoted ASCII mailbox format, safe in the application's key=value config.
+# This is a format check, not an RFC-complete parser or delivery check.
+motus_valid_email(){
+    local LC_ALL=C localpart domain label
+    local regex='^[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'
+    [[ ${#1} -le 254 && $1 =~ $regex ]] || return 1
+    localpart=${1%@*}; domain=${1#*@}
+    [[ ${#localpart} -le 64 && $localpart != .* && $localpart != *. && $localpart != *..* ]] || return 1
+    while :; do
+        label=${domain%%.*}
+        [[ ${#label} -le 63 && $label != -* && $label != *- ]] || return 1
+        [[ $domain == *.* ]] || break
+        domain=${domain#*.}
+    done
+    [[ $label =~ ^[A-Za-z]{2,63}$ || $label =~ ^xn--[A-Za-z0-9-]+$ ]]
+}
+motus_prompt_kiosk_identity(){
+    local confirmation
+    printf '\nEnter a name for this MOTUS KIOSK.\n'
+    echo 'Use 4 to 12 ASCII letters (A-Z, a-z), digits (0-9), hyphens or underscores.'
+    echo 'No spaces. Capitalization is preserved.'
+    while :; do
+        IFS= read -r -p 'Kiosk name: ' KIOSK_NAME || return 1
+        motus_valid_kiosk_name "$KIOSK_NAME" && break
+        echo 'Invalid kiosk name. Please try again.'
+    done
+    printf '\nMOTUS KIOSK Administrator Contact\n'
+    echo 'Motus.org requires an administrator contact email address.'
+    echo 'It will only be used to contact you if there is a need to communicate with you about your kiosk.'
+    while :; do
+        IFS= read -r -p 'Administrator email address: ' KIOSK_ADMIN_EMAIL || return 1
+        IFS= read -r -p 'Re-enter administrator email address: ' confirmation || return 1
+        if ! motus_valid_email "$KIOSK_ADMIN_EMAIL"; then
+            echo 'Invalid email format. Please try again.'
+        elif [[ $KIOSK_ADMIN_EMAIL != "$confirmation" ]]; then
+            echo 'Email addresses do not match. Please try again.'
+        else
+            echo 'Administrator email address accepted.'
+            return 0
+        fi
+    done
+}
+motus_require_kiosk_identity(){
+    motus_valid_kiosk_name "${KIOSK_NAME:-}" && motus_valid_email "${KIOSK_ADMIN_EMAIL:-}" || {
+        motus_error 'Missing kiosk identity. v019 requires fresh account setup; existing installations are not migrated automatically.'; return 1; }
+}
 motus_read_config(){
     local line
+    local -a lines
+    KIOSK_NAME= KIOSK_ADMIN_EMAIL=
     motus_secure_path /etc/motus-kiosk dir && motus_secure_path /etc/motus-kiosk/install.conf file || {
         motus_error 'Missing or unsafe installation configuration; run Rpi5-SetupKioskAccount.sh first.'; return 1; }
-    line=$(cat /etc/motus-kiosk/install.conf) || return 1
+    mapfile -t lines < /etc/motus-kiosk/install.conf || return 1
+    [[ ${#lines[@]} == 1 || ${#lines[@]} == 3 ]] || { motus_error 'Invalid install.conf field count'; return 1; }
+    line=${lines[0]}
     [[ $line == KIOSK_USER=* ]] || { motus_error 'Invalid install.conf'; return 1; }
     KIOSK_USER=${line#KIOSK_USER=}
     motus_valid_name "$KIOSK_USER" || { motus_error 'Invalid configured kiosk username'; return 1; }
+    # Legacy one-line configuration remains readable by existing maintenance scripts.
+    if [[ ${#lines[@]} == 3 ]]; then
+        [[ ${lines[1]} == KIOSK_NAME=* && ${lines[2]} == KIOSK_ADMIN_EMAIL=* ]] || { motus_error 'Invalid install.conf fields'; return 1; }
+        KIOSK_NAME=${lines[1]#KIOSK_NAME=}
+        KIOSK_ADMIN_EMAIL=${lines[2]#KIOSK_ADMIN_EMAIL=}
+        motus_require_kiosk_identity || return 1
+    fi
+    return 0
 }
 motus_resolve_account(){
     local entry name pw uid gid gecos shell admin_home
@@ -44,7 +106,7 @@ motus_admin_checkout_revision(){
     local dir repo revision status mode
     dir=$(cd -- "$1" && pwd -P) || { motus_error 'Installer directory not accessible'; return 1; }
     repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || {
-        motus_error 'Use the admin-owned Git checkout (see Installation Guide v031), not an extracted archive.'; return 1; }
+        motus_error 'Use the admin-owned Git checkout (see Installation Guide v033), not an extracted archive.'; return 1; }
     [[ $dir == "$repo/code/scripts/rpi" && -O $repo && -O $dir ]] || {
         motus_error 'Expected the admin-owned Git checkout at code/scripts/rpi.'; return 1; }
     mode=$(stat -c %a -- "$repo") || return 1
@@ -58,7 +120,7 @@ motus_check_install_revision(){
     local admin_revision kiosk_revision status
     admin_revision=$(motus_admin_checkout_revision "$1") || return 1
     kiosk_revision=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" rev-parse --verify HEAD) || {
-        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v031.'; return 1; }
+        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v033.'; return 1; }
     [[ $admin_revision == "$kiosk_revision" ]] || {
         motus_error "Git revision mismatch: admin=$admin_revision kiosk=$kiosk_revision. Review both before continuing."; return 1; }
     status=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" status --porcelain --untracked-files=all -- code/scripts/rpi) || return 1

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MOTUS_KIOSK desktop configuration — Raspberry Pi 5 / Debian 13
-# v017: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
+# v019: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
 set -Eeuo pipefail
 trap 'echo "ERROR: Desktop configuration did not complete. No reboot has been initiated. Correct the error and rerun: bash Rpi5-InstallDesktop.sh" >&2' ERR
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -8,6 +8,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$SCRIPT_DIR/Rpi5-InstallCommon.sh"
 motus_load_config || exit 1
+motus_require_kiosk_identity || exit 1
 CFG="$SCRIPT_DIR/Rpi5-OpenKiosk.cfg"
 DEST=/usr/lib/OpenKiosk/openkiosk.cfg
 LIGHTDM=/etc/lightdm/lightdm.conf
@@ -293,7 +294,7 @@ motus_verify_lightdm "$KIOSK_USER" || fail 'Unexpected effective LightDM configu
 sudo -u "$KIOSK_USER" grep -nFx '/bin/OpenKiosk &' "$KIOSK_HOME/.config/labwc/autostart"
 printf '\nSUCCESS: Desktop setup is complete, including kiosk account RStudio and both accounts Shiny management launchers.\n'
 printf 'Reboot the Raspberry Pi and test that MOTUS_KIOSK automatically starts.\n'
-printf 'Verify that OpenKiosk displays the NEW_KIOSK application on port 8081.\n'
+printf 'Verify that OpenKiosk displays the %s application on port 8081.\n' "$KIOSK_NAME"
 printf 'If you cannot reboot locally, use an admin SSH session.\n'
 printf '  sudo reboot\n'
 printf 'After the first successful OpenKiosk startup, use its authenticated exit and run bash code/scripts/rpi/Rpi5-PatchOpenKioskStatusPanel.sh from the project root as %s (not root).\n' "$KIOSK_USER"
