@@ -1,5 +1,5 @@
 #!/bin/bash
-# v019: run as admin from the trusted Git checkout to select identity and clone the kiosk application.
+# v022: run as admin from the trusted Git checkout to select identity and clone the kiosk application.
 set -Eeuo pipefail
 SECONDS=0
 STEP='account setup'

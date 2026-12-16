@@ -1,7 +1,4 @@
-v017 local development validation — December 9, 2026
-Baseline six edited files matched tested Git revision 3751ac8a27a9f30b69e1ede2aefd332459b910db.
-
-PASS: bash syntax (10 scripts)
+PASS: bash syntax (13 scripts)
 PASS: embedded Python syntax (13 blocks)
 PASS: default and alternative identity, distinct home/group, invalid input, unsafe permissions
 PASS: both LightDM transformations with alternate account and repeated application
@@ -13,5 +10,19 @@ PASS: real Git commits; protected admin checkout; clean installer paths; matchin
 PASS: LightDM effective verification, stdout/stderr, whitespace, both usernames, missing/wrong/conflicting settings, failed command
 PASS: Firefox launcher generation for both homes, ESR alternative, executable bit, quick_exec and backup
 PASS: on-screen keyboard menu selector (Always Off, changed menu numbering, no unsafe fallback)
-
-No actual Pi package installation, LightDM, raspi-config or system changes were executed by these tests. Fresh hardware qualification pending.
+PASS: ASCII kiosk-name boundaries and common email-format validation
+PASS: prompt retries, exact case-sensitive email confirmation, cancellation on EOF
+PASS: new three-field persistent config, legacy maintenance compatibility, strict invalid/unsafe config rejection
+PASS: named DEFAULT clone, exact AdminContact replacement, startup selection, cache copy, rerun preservation, verification, conflict and bad-template rejection
+PASS: v019 real local sparse clone, clean revision, 700 mode; wrong user/architecture, existing destination, declined approval, APT/Avahi/clone failure and changed bootstrap stop with diagnostics
+PASS: v019 full application clone stage, existing destination preservation, revision mismatch, ACL failure and clone failure
+PASS: v020 system autostart guarded transform, alternate username, preserved services, idempotence and conflict rejection
+PASS: v022 three pre-generated PNG signatures and dimensions
+PASS: Labwc wrapper syntax and installed runtime path
+PASS delayed startup: loading, connecting, unavailable
+PASS single instance
+PASS runtime outage then automatic recovery
+PASS healthy service invocation change
+/tmp/tmptipfxtaf/supervisor: line 210:  1419 Killed                  "$BROWSER" 9>&-
+PASS unexpected browser exit recovery
+PASS authorized normal exit / desktop restore

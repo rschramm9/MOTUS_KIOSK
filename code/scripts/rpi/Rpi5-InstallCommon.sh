@@ -59,7 +59,7 @@ motus_prompt_kiosk_identity(){
 }
 motus_require_kiosk_identity(){
     motus_valid_kiosk_name "${KIOSK_NAME:-}" && motus_valid_email "${KIOSK_ADMIN_EMAIL:-}" || {
-        motus_error 'Missing kiosk identity. v019 requires fresh account setup; existing installations are not migrated automatically.'; return 1; }
+        motus_error 'Missing kiosk identity. v022 requires fresh account setup; existing installations are not migrated automatically.'; return 1; }
 }
 motus_read_config(){
     local line
@@ -106,7 +106,7 @@ motus_admin_checkout_revision(){
     local dir repo revision status mode
     dir=$(cd -- "$1" && pwd -P) || { motus_error 'Installer directory not accessible'; return 1; }
     repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || {
-        motus_error 'Use the admin-owned Git checkout (see Installation Guide v033), not an extracted archive.'; return 1; }
+        motus_error 'Use the admin-owned Git checkout (see Installation Guide v036), not an extracted archive.'; return 1; }
     [[ $dir == "$repo/code/scripts/rpi" && -O $repo && -O $dir ]] || {
         motus_error 'Expected the admin-owned Git checkout at code/scripts/rpi.'; return 1; }
     mode=$(stat -c %a -- "$repo") || return 1
@@ -120,7 +120,7 @@ motus_check_install_revision(){
     local admin_revision kiosk_revision status
     admin_revision=$(motus_admin_checkout_revision "$1") || return 1
     kiosk_revision=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" rev-parse --verify HEAD) || {
-        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v033.'; return 1; }
+        motus_error 'Kiosk Git checkout missing; complete section 2 of Installation Guide v036.'; return 1; }
     [[ $admin_revision == "$kiosk_revision" ]] || {
         motus_error "Git revision mismatch: admin=$admin_revision kiosk=$kiosk_revision. Review both before continuing."; return 1; }
     status=$(sudo -H -u "$KIOSK_USER" git -C "$APP_DIR" status --porcelain --untracked-files=all -- code/scripts/rpi) || return 1

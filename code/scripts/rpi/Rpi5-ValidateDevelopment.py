@@ -191,7 +191,7 @@ with tempfile.TemporaryDirectory() as t:
  git19(seed,'init','-q','-b','main'); git19(seed,'config','user.name','Fixture'); git19(seed,'config','user.email','fixture@example.invalid')
  scripts=seed/'code/scripts/rpi'; scripts.mkdir(parents=True)
  import shutil
- for f in root.glob('Rpi5-*'):
+ for f in [*root.glob('Rpi5-*'), *root.glob('MotusKiosk*.png')]:
   if f.is_file(): shutil.copy2(f,scripts/f.name)
  boot=(root/'Rpi5-Bootstrap.sh').read_text(); boot=boot.replace('REPO=https://github.com/rschramm9/MOTUS_KIOSK.git',f'REPO={remote.as_uri()}')
  model=t/'model'; model.write_text('Raspberry Pi 5 Model B'); osfile=t/'os-release'; osfile.write_text('VERSION_CODENAME=trixie\n')
@@ -267,3 +267,25 @@ motus_check_install_revision(){ [[ $(git -C "$APP_DIR" rev-parse HEAD) == "$revi
  account('acl',False,'Cannot grant admin traversal access',extra={'TEST_FAIL':'acl'})
  remote.rename(t/'unavailable.git'); account('clone',False,'Application clone failed')
 print('PASS: v019 full application clone stage, existing destination preservation, revision mismatch, ACL failure and clone failure')
+
+# v020: exact transformation and supervisor fixture, no real desktop or sudo.
+import runpy
+transform=runpy.run_path(str(root/'Rpi5-ConfigureAutostart.py'))['transform']
+stock='/usr/bin/lwrespawn /usr/bin/pcmanfm-pi &\n/usr/bin/lwrespawn /usr/bin/wf-panel-pi &\n/usr/bin/kanshi &\n/usr/bin/lxsession-xdg-autostart\n'
+for user in ('motus-user','FIELD_KIOSK'):
+ result=transform(stock,user)
+ assert transform(result,user)==result and '"'+user+'"' in result
+ assert result.endswith('/usr/bin/kanshi &\n/usr/bin/lxsession-xdg-autostart\n')
+ for invalid in ('',stock+stock,result.replace(user,'other-user')):
+  try: transform(invalid,user)
+  except ValueError: pass
+  else: raise AssertionError('Unexpected configuration accepted')
+print('PASS: v020 system autostart guarded transform, alternate username, preserved services, idempotence and conflict rejection')
+import struct
+for name in ('Loading','Connecting','Unavailable'):
+ png=(root/f'MotusKiosk{name}.png').read_bytes(); assert png[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',png[16:24])==(1920,1080)
+print('PASS: v022 three pre-generated PNG signatures and dimensions')
+assert (root/'Rpi5-LabwcAutostart.sh').read_text().splitlines()[-1] == '/usr/local/lib/motus-kiosk/Rpi5-KioskAutostart.sh &'
+subprocess.run(['sh','-n',str(root/'Rpi5-LabwcAutostart.sh')],check=True)
+print('PASS: Labwc wrapper syntax and installed runtime path')
+subprocess.run(['python3',str(root/'Rpi5-ValidateSupervisor.py')],check=True)

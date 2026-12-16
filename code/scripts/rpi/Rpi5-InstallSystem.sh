@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v019 pre-release
+# MOTUS_KIOSK Raspberry Pi OS Trixie installer — v022 pre-release
 # Run from the admin-owned Git checkout, code/scripts/rpi: bash Rpi5-InstallSystem.sh update|prepare|activate
 set -Eeuo pipefail
 
@@ -66,7 +66,7 @@ if [[ $MODE != update ]]; then
 id "$USER_NAME" >/dev/null 2>&1 || die "Missing $USER_NAME account."
 # Test as the owner first: an admin directory-traversal failure is NOT a missing repo.
 if ! sudo -H -u "$USER_NAME" test -e "$APP_DIR/.git"; then
-  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v033 first."
+  die "Repository not found for $USER_NAME: $APP_DIR. Complete the Git bootstrap in Installation Guide v036 first."
 fi
 [[ -d /usr/share/wayland-sessions ]] || die 'Expected graphical Raspberry Pi OS installation.'
 need curl
@@ -290,7 +290,7 @@ prepare(){
   configure_kiosk_password
   log 'Install general tools, R and development libraries'
   sudo apt-get update
-  sudo apt-get install -y git curl wget build-essential pkg-config acl \
+  sudo apt-get install -y git curl wget build-essential pkg-config acl swaybg util-linux \
     r-base r-base-dev r-cran-shiny avahi-daemon desktop-file-utils \
     libxml2-dev libcurl4-openssl-dev libssl-dev libuv1-dev \
     libgdal-dev libgeos-dev libproj-dev libudunits2-dev \
@@ -341,7 +341,24 @@ PYFIREFOX
   grant_admin_access
 
   log 'Configure shared R package library and R environment'
-  sudo install -d -m 755 -o "$ADMIN_NAME" -g "$ADMIN_NAME" "$LIB_DIR"
+  # Both maintenance accounts are trusted to modify shared R packages.
+  # Never run R as root against this shared writable library.
+  sudo groupadd -f motus-r
+  sudo usermod -aG motus-r "$ADMIN_NAME"
+  sudo usermod -aG motus-r "$USER_NAME"
+  sudo test ! -L "$LIB_DIR" || die 'Shared R library must not be a symlink.'
+  sudo install -d -m 2775 -o root -g motus-r "$LIB_DIR"
+  sudo chgrp -R motus-r "$LIB_DIR"
+  sudo chmod -R g+rwX "$LIB_DIR"
+  sudo find "$LIB_DIR" -type d -exec chmod g+s {} +
+  sudo find "$LIB_DIR" -type d -exec setfacl -m d:u::rwx,d:g::rwx,d:o::rx {} +
+  sudo chown root:motus-r "$LIB_DIR"
+  sudo chmod 2775 "$LIB_DIR"
+  for account in "$ADMIN_NAME" "$USER_NAME"; do
+    sudo -H -u "$account" id -nG | tr ' ' '\n' | grep -qx motus-r || die "Missing motus-r membership: $account"
+    sudo -H -u "$account" test -w "$LIB_DIR" || die "Shared R library not writable: $account"
+  done
+  echo 'Both maintenance accounts can write the shared R library. Re-login or reboot to refresh existing graphical and SSH sessions.' 
   backup_once /etc/R/Renviron.site
   sudo python3 - <<'PY'
 from pathlib import Path
@@ -354,14 +371,16 @@ p.write_text('\n'.join(lines).rstrip()+'\n')
 PY
 
   log 'Install all 26 unique MOTUS_KIOSK R packages'
-  sudo Rscript - <<'RSCRIPT'
+  sudo -H -u "$ADMIN_NAME" Rscript - <<'RSCRIPT'
 packages <- c('shiny','shinymeta','shinyjs','shiny.i18n','shinyWidgets',
  'shinybusy','yaml','dplyr','rvest','tidyr','lubridate','sf',
  'tidyverse','DT','leaflet','leaflet.extras2','httr','glue',
  'data.table','anytime','stringr','xml2','rjson','fs','units','tictoc')
 install.packages(packages, lib='/opt/motus/R-library', repos='https://cloud.r-project.org')
 RSCRIPT
-  sudo -H -u "$USER_NAME" Rscript - <<'RSCRIPT'
+  for account in "$ADMIN_NAME" "$USER_NAME"; do
+  sudo -H -u "$account" Rscript - <<'RSCRIPT'
+stopifnot(.libPaths()[1] == "/opt/motus/R-library", file.access("/opt/motus/R-library", 2) == 0)
 packages <- c('shiny','shinymeta','shinyjs','shiny.i18n','shinyWidgets',
  'shinybusy','yaml','dplyr','rvest','tidyr','lubridate','sf',
  'tidyverse','DT','leaflet','leaflet.extras2','httr','glue',
@@ -370,6 +389,7 @@ missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly=TRUE
 if (length(missing)) stop('Missing R packages: ', paste(missing, collapse=', '))
 cat('All 26 required R packages are available.\n')
 RSCRIPT
+  done
 
   log 'Install pinned RStudio Desktop ARM64 build'
   if ! dpkg-query -W -f='${Status}' rstudio 2>/dev/null | grep -q 'install ok installed'; then
@@ -472,8 +492,21 @@ activate(){
     sudo chmod 644 "/tmp/$DEB_KIOSK"
     sudo apt-get install -y "/tmp/$DEB_KIOSK"
   fi
+  [[ $(dpkg-query -W -f='${Version}' openkiosk) == 115.20.0. ]] || die 'Unexpected OpenKiosk version; this installer is validated with 115.20.0.'
+  log 'Normalize OpenKiosk application ownership'
+  sudo find /usr/lib/OpenKiosk -xdev -exec chown -h root:root {} +
+  sudo chown -h root:root /usr/bin/OpenKiosk
+  sudo chown root:root /usr/share/applications/openkiosk.desktop
+  sudo find /usr/share/icons/hicolor -type f -name openkiosk.png -exec chown root:root {} +
+  [[ -z $(sudo find /usr/lib/OpenKiosk -xdev \( ! -user root -o ! -group root \) -print -quit) ]] || die 'OpenKiosk ownership correction failed.'
+  [[ -z $(sudo find /usr/lib/OpenKiosk -xdev \( -type f -o -type d \) -perm /022 -print -quit) ]] || die 'Unexpected writable OpenKiosk installation entry.'
+  log 'Disable system sleep and hibernation'
+  sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+  for target in sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target; do
+    [[ $(systemctl is-enabled "$target" || true) == masked ]] || die "Sleep target is not masked: $target"
+  done
 
-  log 'Install Shiny systemd service'
+  log 'Install Shiny systemd service' 
   backup_once /etc/systemd/system/motus-shiny.service
   sudo tee /etc/systemd/system/motus-shiny.service >/dev/null <<EOF
 [Unit]

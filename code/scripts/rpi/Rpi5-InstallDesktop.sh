@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MOTUS_KIOSK desktop configuration — Raspberry Pi 5 / Debian 13
-# v019: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
+# v022: run as admin from the trusted Git checkout; Rpi5-OpenKiosk.cfg is tracked alongside.
 set -Eeuo pipefail
 trap 'echo "ERROR: Desktop configuration did not complete. No reboot has been initiated. Correct the error and rerun: bash Rpi5-InstallDesktop.sh" >&2' ERR
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -93,35 +93,63 @@ p.write_text(''.join(out))
 PYKEYBOARD
 sudo grep -n '^XKB_DEFAULT_LAYOUT=us$' /etc/xdg/labwc/environment
 
-# Write as the actual desktop user, preserving existing unrelated commands.
-echo 'Configuring Labwc autostart...'
-sudo -u "$KIOSK_USER" -H python3 - <<'PY'
+# Install the validated root-owned runtime and short Labwc wrapper.
+echo 'Configuring Labwc desktop suppression and OpenKiosk recovery...'
+RUNTIME=/usr/local/lib/motus-kiosk
+WRAPPER="$SCRIPT_DIR/Rpi5-LabwcAutostart.sh"
+for asset in Rpi5-KioskAutostart.sh Rpi5-LabwcAutostart.sh Rpi5-ConfigureAutostart.py MotusKioskLoading.png MotusKioskConnecting.png MotusKioskUnavailable.png Rpi5-Startup.conf; do
+    [[ -f "$SCRIPT_DIR/$asset" && ! -L "$SCRIPT_DIR/$asset" ]] || fail "Missing or unsafe installer resource: $asset"
+done
+for cmd in bash flock curl logger systemctl; do
+    command -v "$cmd" >/dev/null || fail "Missing runtime utility: $cmd"
+done
+[[ -x /usr/bin/swaybg ]] || fail 'swaybg is missing.'
+bash -n "$SCRIPT_DIR/Rpi5-KioskAutostart.sh"
+sh -n "$WRAPPER"
+sudo test ! -L "$RUNTIME" || fail 'Unsafe runtime directory symlink.'
+sudo test ! -L "$RUNTIME/splash" || fail 'Unsafe splash directory symlink.'
+sudo install -d -o root -g root -m 755 "$RUNTIME" "$RUNTIME/splash" /etc/motus-kiosk
+if ! sudo test -e /etc/motus-kiosk/startup.conf; then
+    sudo install -o root -g root -m 644 "$SCRIPT_DIR/Rpi5-Startup.conf" /etc/motus-kiosk/startup.conf
+fi
+sudo test ! -L /etc/motus-kiosk/startup.conf || fail 'Unsafe startup configuration symlink.'
+sudo -H -u "$KIOSK_USER" test -r /etc/motus-kiosk/startup.conf || fail 'Startup configuration unreadable.'
+sudo test ! -L "$RUNTIME/Rpi5-KioskAutostart.sh" || fail 'Unsafe supervisor symlink.'
+sudo install -o root -g root -m 755 "$SCRIPT_DIR/Rpi5-KioskAutostart.sh" "$RUNTIME/Rpi5-KioskAutostart.sh"
+sudo cmp "$SCRIPT_DIR/Rpi5-KioskAutostart.sh" "$RUNTIME/Rpi5-KioskAutostart.sh"
+for image in MotusKioskLoading.png MotusKioskConnecting.png MotusKioskUnavailable.png; do
+    sudo test ! -L "$RUNTIME/splash/$image" || fail "Unsafe splash symlink: $image"
+    sudo install -o root -g root -m 644 "$SCRIPT_DIR/$image" "$RUNTIME/splash/$image"
+    sudo cmp "$SCRIPT_DIR/$image" "$RUNTIME/splash/$image"
+    sudo -H -u "$KIOSK_USER" test -r "$RUNTIME/splash/$image"
+done
+sudo -H -u "$KIOSK_USER" test -x "$RUNTIME/Rpi5-KioskAutostart.sh"
+sudo -H -u "$KIOSK_USER" python3 -c '
 from pathlib import Path
-import re
-import shutil
-p = Path.home() / '.config/labwc/autostart'
+import sys, shutil, os, tempfile, subprocess
+p=Path.home()/".config/labwc/autostart"
 p.parent.mkdir(parents=True, exist_ok=True)
-text = p.read_text() if p.exists() else ''
-b = p.with_name(p.name + '.bak')
-if p.exists() and not b.exists():
-    shutil.copy2(p, b)
-# Normalize duplicate direct launches only; do not remove unrelated commands.
-pattern = re.compile(r'^\s*/bin/OpenKiosk\s*&\s*$')
-lines = text.splitlines()
-seen = False
-out = []
-for line in lines:
-    if pattern.fullmatch(line):
-        if seen:
-            continue
-        seen = True
-        line = '/bin/OpenKiosk &'
-    out.append(line)
-if not seen:
-    out += ['', '# Launch OpenKiosk at login (do not wait for Shiny)', '/bin/OpenKiosk &']
-p.write_text('\n'.join(out) + '\n')
-p.chmod(p.stat().st_mode | 0o100)
-PY
+if p.is_symlink(): raise SystemExit("ERROR: unsafe kiosk autostart symlink")
+data=sys.stdin.read()
+old=p.read_text() if p.exists() else ""
+if old!=data:
+    if any(line.strip() and not line.lstrip().startswith("#") and line.strip()!="/bin/OpenKiosk &" for line in old.splitlines()):
+        raise SystemExit("ERROR: custom kiosk autostart detected; inspect manually. No automatic replacement.")
+    backup=p.with_name(p.name+".pre-motus-v020")
+    if backup.is_symlink(): raise SystemExit("ERROR: unsafe autostart backup symlink")
+    if p.exists() and not backup.exists(): shutil.copy2(p,backup)
+    fd,tmp=tempfile.mkstemp(dir=p.parent,prefix=".motus-autostart-")
+    try:
+        with os.fdopen(fd,"w") as f: f.write(data)
+        subprocess.run(["sh","-n",tmp],check=True)
+        os.chmod(tmp,0o755); os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+' < "$WRAPPER"
+sudo python3 "$SCRIPT_DIR/Rpi5-ConfigureAutostart.py" "$KIOSK_USER"
+sudo sh -n /etc/xdg/labwc/autostart
+sudo -H -u "$KIOSK_USER" sh -n "$KIOSK_HOME/.config/labwc/autostart"
+sudo -H -u "$KIOSK_USER" cat "$KIOSK_HOME/.config/labwc/autostart" | cmp - "$WRAPPER"
 # Preserve the previous desktop installer's PCManFM quick-launch preference.
 # Changes are performed as kiosk account; other keys/settings remain untouched.
 echo 'Configuring PCManFM executable desktop shortcuts...'
@@ -291,7 +319,7 @@ done
 sudo bash "$SCRIPT_DIR/Rpi5-SecureKioskDesktop.sh" --apply
 sudo systemctl set-default graphical.target
 motus_verify_lightdm "$KIOSK_USER" || fail 'Unexpected effective LightDM configuration; do not reboot.'
-sudo -u "$KIOSK_USER" grep -nFx '/bin/OpenKiosk &' "$KIOSK_HOME/.config/labwc/autostart"
+sudo grep -F "BEGIN MOTUS v020 desktop suppression" /etc/xdg/labwc/autostart
 printf '\nSUCCESS: Desktop setup is complete, including kiosk account RStudio and both accounts Shiny management launchers.\n'
 printf 'Reboot the Raspberry Pi and test that MOTUS_KIOSK automatically starts.\n'
 printf 'Verify that OpenKiosk displays the %s application on port 8081.\n' "$KIOSK_NAME"

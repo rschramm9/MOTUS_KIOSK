@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v019 — standalone fresh-card bootstrap; review before executing as admin.
+# v022 — standalone fresh-card bootstrap; review before executing as admin.
 set -Eeuo pipefail
 SECONDS=0
 STEP='initial checks'
@@ -53,8 +53,8 @@ step 'Verify checkout'
 [[ $(git -C "$DEST" branch --show-current) == main ]] || fail 'Unexpected Git branch.'
 DIR="$DEST/code/scripts/rpi"
 [[ -d $DIR && -O $DIR && ! -L $DIR ]] || fail 'Installer directory missing or not admin-owned.'
-for name in Rpi5-Bootstrap.sh Rpi5-SetupKioskAccount.sh Rpi5-InstallCommon.sh Rpi5-InstallSystem.sh Rpi5-InstallDesktop.sh Rpi5-OpenKiosk.cfg Rpi5-SecureKioskDesktop.sh Rpi5-PatchOpenKioskStatusPanel.sh Rpi5-BuildCache.sh Rpi5-ValidateDevelopment.py; do
- [[ -f $DIR/$name && -r $DIR/$name && -O $DIR/$name && ! -L $DIR/$name ]] || fail "Required installer file missing or unsafe: $name. Ensure v019 has been committed to GitHub."
+for name in Rpi5-Bootstrap.sh Rpi5-SetupKioskAccount.sh Rpi5-InstallCommon.sh Rpi5-InstallSystem.sh Rpi5-InstallDesktop.sh Rpi5-OpenKiosk.cfg Rpi5-SecureKioskDesktop.sh Rpi5-PatchOpenKioskStatusPanel.sh Rpi5-BuildCache.sh Rpi5-ValidateDevelopment.py Rpi5-KioskAutostart.sh Rpi5-LabwcAutostart.sh Rpi5-ValidateSupervisor.py Rpi5-ConfigureAutostart.py MotusKioskLoading.png MotusKioskConnecting.png MotusKioskUnavailable.png Rpi5-Startup.conf; do
+ [[ -f $DIR/$name && -r $DIR/$name && -O $DIR/$name && ! -L $DIR/$name ]] || fail "Required installer file missing or unsafe: $name. Ensure v022 has been committed to GitHub."
 done
 status=$(git -C "$DEST" status --porcelain --untracked-files=all) || fail 'Cannot check Git status.'
 [[ -z $status ]] || fail 'Working tree is not clean.'
