@@ -2,7 +2,7 @@
 
 Choose the repository for your kiosk version.
 
-- **New installations** — Use [MOTUS KIOSK V7](https://github.com/rschramm9/MOTUS_KIOSK_V7) for Windows and Raspberry Pi 5 installation instructions.
+- **Existing 7.x and new installations** — Use [MOTUS KIOSK V7](https://github.com/rschramm9/MOTUS_KIOSK_V7) for Windows and Raspberry Pi 5
 
 - **Existing 6.x Windows installations** — Use [MOTUS KIOSK V6](https://github.com/rschramm9/MOTUS_KIOSK_V6) for maintenance, documentation, and previous releases.
 
